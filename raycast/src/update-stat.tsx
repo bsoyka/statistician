@@ -1,6 +1,6 @@
-import { Action, ActionPanel, Form, LaunchProps, showToast, Toast, useNavigation } from "@raycast/api";
-import { useEffect, useState } from "react";
-import { apiGet, apiPut } from "./api";
+import { Action, ActionPanel, Form, showToast, Toast, useNavigation } from "@raycast/api";
+import { useState } from "react";
+import { apiPut } from "./api";
 import { Stat } from "./types";
 
 type ValueType = "number" | "text";
@@ -25,39 +25,14 @@ export interface UpdateStatProps {
   onSuccess?: () => void;
 }
 
-// Reusable form component — also the default export for the standalone command.
+// The form Get All Stats opens to edit a stat, or to create one if there's no key.
 export function UpdateStat({ statKey, initialValues, onSuccess }: UpdateStatProps) {
   const { pop } = useNavigation();
-  const [isLoading, setIsLoading] = useState(!initialValues && !!statKey);
-  const [fetchedStat, setFetchedStat] = useState<Stat | null>(null);
-
-  // Only fetch when we have a key but no pre-filled values (standalone launch with argument).
-  useEffect(() => {
-    if (statKey && !initialValues) {
-      setIsLoading(true);
-      apiGet<Stat>(`/private/stats/${statKey}`)
-        .then(setFetchedStat)
-        .catch(() => undefined)
-        .finally(() => setIsLoading(false));
-    }
-  }, [statKey, initialValues]);
-
-  // Derive the values to prefill the form from whichever source is available.
-  const prefill =
-    initialValues ??
-    (fetchedStat
-      ? {
-          value: fetchedStat.value,
-          label: fetchedStat.label,
-          isPublic: fetchedStat.public,
-          funFactTemplate: fetchedStat.fun_fact_template ?? "",
-        }
-      : null);
-
-  const isCreating = !statKey && !fetchedStat;
+  const [isLoading, setIsLoading] = useState(false);
+  const isCreating = !statKey;
 
   async function handleSubmit(values: UpdateStatFormValues) {
-    const key = statKey ?? fetchedStat?.stat_key ?? values.statKey.trim();
+    const key = statKey ?? values.statKey.trim();
     if (!key) {
       await showToast({ style: Toast.Style.Failure, title: "Stat key is required" });
       return;
@@ -82,7 +57,9 @@ export function UpdateStat({ statKey, initialValues, onSuccess }: UpdateStatProp
         label: values.label || key,
         public: values.isPublic,
         // Send a blank template only when there's an old one to clear.
-        ...(values.funFactTemplate || prefill?.funFactTemplate ? { fun_fact_template: values.funFactTemplate } : {}),
+        ...(values.funFactTemplate || initialValues?.funFactTemplate
+          ? { fun_fact_template: values.funFactTemplate }
+          : {}),
       });
       await showToast({ style: Toast.Style.Success, title: isCreating ? "Stat created" : "Stat updated" });
       onSuccess?.();
@@ -90,12 +67,6 @@ export function UpdateStat({ statKey, initialValues, onSuccess }: UpdateStatProp
     } finally {
       setIsLoading(false);
     }
-  }
-
-  // When fetching by key, hold off rendering fields until data arrives so
-  // defaultValue is populated on the first (and only) mount of each field.
-  if (statKey && !initialValues && !fetchedStat && isLoading) {
-    return <Form isLoading actions={<ActionPanel />} />;
   }
 
   return (
@@ -111,7 +82,7 @@ export function UpdateStat({ statKey, initialValues, onSuccess }: UpdateStatProp
       <Form.Dropdown
         id="valueType"
         title="Value Type"
-        defaultValue={typeof prefill?.value === "string" ? "text" : "number"}
+        defaultValue={typeof initialValues?.value === "string" ? "text" : "number"}
       >
         <Form.Dropdown.Item value="number" title="Number" />
         <Form.Dropdown.Item value="text" title="Text" />
@@ -120,21 +91,21 @@ export function UpdateStat({ statKey, initialValues, onSuccess }: UpdateStatProp
         id="value"
         title="Value"
         placeholder="e.g. 42"
-        defaultValue={prefill ? String(prefill.value) : ""}
+        defaultValue={initialValues ? String(initialValues.value) : ""}
       />
-      <Form.TextField id="label" title="Label" placeholder="e.g. Books Read" defaultValue={prefill?.label ?? ""} />
-      <Form.Checkbox id="isPublic" label="Public" defaultValue={prefill?.isPublic ?? false} />
+      <Form.TextField
+        id="label"
+        title="Label"
+        placeholder="e.g. Books Read"
+        defaultValue={initialValues?.label ?? ""}
+      />
+      <Form.Checkbox id="isPublic" label="Public" defaultValue={initialValues?.isPublic ?? false} />
       <Form.TextField
         id="funFactTemplate"
         title="Fun Fact Template"
         placeholder="e.g. I've read {value} books!"
-        defaultValue={prefill?.funFactTemplate ?? ""}
+        defaultValue={initialValues?.funFactTemplate ?? ""}
       />
     </Form>
   );
-}
-
-// Standalone Raycast command entry point. Leave the argument blank to create a new stat.
-export default function UpdateStatCommand(props: LaunchProps<{ arguments: { stat_key?: string } }>) {
-  return <UpdateStat statKey={props.arguments.stat_key || undefined} />;
 }

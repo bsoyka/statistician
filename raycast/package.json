@@ -19,23 +19,8 @@
       "name": "get-all-stats",
       "title": "Get All Stats",
       "subtitle": "Statistician",
-      "description": "Browse all stats, or create a new one",
+      "description": "Browse and edit stats, or create a new one",
       "mode": "view"
-    },
-    {
-      "name": "update-stat",
-      "title": "Update Stat",
-      "subtitle": "Statistician",
-      "description": "Update a stat by key, or create a new one",
-      "mode": "view",
-      "arguments": [
-        {
-          "name": "stat_key",
-          "placeholder": "Stat key (leave blank to create)",
-          "type": "text",
-          "required": false
-        }
-      ]
     },
     {
       "name": "set-now",
