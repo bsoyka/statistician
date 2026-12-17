@@ -83,6 +83,8 @@ jobs:
           fi
         id: plan_result
 
+      # The plan role is read-only apart from s3:PutObject on these two paths, which
+      # it gets from its UploadStatisticianPlan policy (managed by hand in IAM).
       - name: Upload plan to S3
         if: steps.plan_result.outputs.has_changes == 'true'
         run: |
