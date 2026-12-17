@@ -1,6 +1,7 @@
 import os
 from datetime import datetime, timezone
 from decimal import Decimal
+from html import escape
 
 import boto3
 
@@ -34,7 +35,7 @@ def get_stat(stat_key: str) -> dict | None:
 
 def put_stat(
     stat_key: str,
-    value: int | Decimal,
+    value: int | Decimal | str,
     label: str | None = None,
     public: bool | None = None,
     fun_fact_template: str | None = None,
@@ -79,15 +80,31 @@ def public_stats_as_nested_object(items: list[dict]) -> dict:
 
 
 def render_fun_fact(item: dict) -> str | None:
+    """Fill in a stat's fun fact template, or return None if it can't be.
+
+    Text values only support a plain ``{value}``, so a numeric template left on
+    a stat that now holds text is skipped. They're also escaped, since facts
+    can contain HTML and the website renders them that way.
+    """
     template = item.get("fun_fact_template")
     if not template:
         return None
 
     value = item.get("value")
+    if isinstance(value, str):
+        value = escape(value, quote=False)
 
     try:
         return template.format_map(_ExpressionMap(value))
-    except KeyError, ValueError, IndexError, ZeroDivisionError, SyntaxError:
+    except (
+        AttributeError,
+        IndexError,
+        KeyError,
+        SyntaxError,
+        TypeError,
+        ValueError,
+        ZeroDivisionError,
+    ):
         return None
 
 
@@ -97,12 +114,16 @@ class _ExpressionMap:
     Allows format strings like ``{value:,}`` or ``{value/365:,.0f}``.
     The key is evaluated as a Python expression with ``value`` in scope,
     so any valid numeric expression referencing ``value`` will work.
+    When ``value`` is text, only ``value`` itself is allowed.
     """
 
     def __init__(self, value: object) -> None:
         self._value = value
 
     def __getitem__(self, key: str) -> object:
+        if isinstance(self._value, str) and key != "value":
+            raise ValueError("Text values don't support expressions")
+
         return eval(key, {"__builtins__": {}}, {"value": self._value})  # noqa: S307
 
     def __contains__(self, key: object) -> bool:

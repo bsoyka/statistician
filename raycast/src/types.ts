@@ -1,6 +1,6 @@
 export interface Stat {
   stat_key: string;
-  value: number;
+  value: number | string;
   label: string;
   public: boolean;
   source: string;

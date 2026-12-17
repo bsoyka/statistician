@@ -3,8 +3,11 @@ import { useEffect, useState } from "react";
 import { apiGet, apiPut } from "./api";
 import { Stat } from "./types";
 
+type ValueType = "number" | "text";
+
 interface UpdateStatFormValues {
   statKey: string;
+  valueType: ValueType;
   value: string;
   label: string;
   isPublic: boolean;
@@ -14,7 +17,7 @@ interface UpdateStatFormValues {
 export interface UpdateStatProps {
   statKey?: string;
   initialValues?: {
-    value: number;
+    value: Stat["value"];
     label: string;
     isPublic: boolean;
     funFactTemplate: string;
@@ -60,19 +63,26 @@ export function UpdateStat({ statKey, initialValues, onSuccess }: UpdateStatProp
       return;
     }
 
-    const numValue = parseFloat(values.value);
-    if (isNaN(numValue)) {
-      await showToast({ style: Toast.Style.Failure, title: "Value must be a number" });
+    const text = values.value.trim();
+    if (!text) {
+      await showToast({ style: Toast.Style.Failure, title: "Value is required" });
+      return;
+    }
+
+    const value = values.valueType === "text" ? text : Number(text);
+    if (typeof value === "number" && !Number.isInteger(value)) {
+      await showToast({ style: Toast.Style.Failure, title: "Value must be a whole number" });
       return;
     }
 
     setIsLoading(true);
     try {
       await apiPut<Stat>(`/private/stats/${key}`, {
-        value: numValue,
+        value,
         label: values.label || key,
         public: values.isPublic,
-        ...(values.funFactTemplate ? { fun_fact_template: values.funFactTemplate } : {}),
+        // Send a blank template only when there's an old one to clear.
+        ...(values.funFactTemplate || prefill?.funFactTemplate ? { fun_fact_template: values.funFactTemplate } : {}),
       });
       await showToast({ style: Toast.Style.Success, title: isCreating ? "Stat created" : "Stat updated" });
       onSuccess?.();
@@ -98,6 +108,14 @@ export function UpdateStat({ statKey, initialValues, onSuccess }: UpdateStatProp
       }
     >
       {isCreating && <Form.TextField id="statKey" title="Stat Key" placeholder="e.g. fitness.strava.runs_total" />}
+      <Form.Dropdown
+        id="valueType"
+        title="Value Type"
+        defaultValue={typeof prefill?.value === "string" ? "text" : "number"}
+      >
+        <Form.Dropdown.Item value="number" title="Number" />
+        <Form.Dropdown.Item value="text" title="Text" />
+      </Form.Dropdown>
       <Form.TextField
         id="value"
         title="Value"

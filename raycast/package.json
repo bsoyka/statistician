@@ -38,6 +38,13 @@
       ]
     },
     {
+      "name": "set-now",
+      "title": "Set Now",
+      "subtitle": "Statistician",
+      "description": "Set what you're watching and reading, or clear them",
+      "mode": "view"
+    },
+    {
       "name": "log-ctl-week",
       "title": "Log CTL Week",
       "subtitle": "Statistician",
