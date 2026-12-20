@@ -34,6 +34,8 @@ locals {
         filesha256("${path.module}/../funcs/common/activity_table.py"),
         filesha256("${path.module}/../funcs/common/dynamo.py"),
         filesha256("${path.module}/../funcs/common/facts.py"),
+        filesha256("${path.module}/../funcs/common/games_parse.py"),
+        filesha256("${path.module}/../funcs/common/games_table.py"),
         filesha256("${path.module}/../funcs/common/response.py"),
         filesha256("${path.module}/../funcs/common/solves_table.py"),
         filesha256("${path.module}/../funcs/common/static_facts.json"),

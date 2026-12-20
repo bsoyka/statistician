@@ -1,0 +1,346 @@
+{
+  "_note": "Recorded from /svc/games/state/<game>/latests on 2026-12-19, with user_id zeroed and crossword cells dropped. Filled in where the recording was cut off: the last Connections guess's card positions (levels are real), and the 12-19 Mini's timestamp and a two-cell stand-in board.",
+  "wordle_2026_10_30": {
+    "game_data": {
+      "boardState": [
+        "slate",
+        "slope",
+        "slime",
+        "slide",
+        "",
+        ""
+      ],
+      "currentRowIndex": 4,
+      "hardMode": true,
+      "isPlayingArchive": false,
+      "status": "WIN"
+    },
+    "puzzle_id": "672",
+    "game": "wordleV2",
+    "user_id": 0,
+    "version": "1",
+    "timestamp": 1793370117,
+    "print_date": "2026-10-30",
+    "schema_version": "0.52.0"
+  },
+  "connections_2026_11_10": {
+    "game_data": {
+      "guesses": [
+        {
+          "cards": [
+            {
+              "level": 1,
+              "position": 1
+            },
+            {
+              "level": 1,
+              "position": 4
+            },
+            {
+              "level": 1,
+              "position": 10
+            },
+            {
+              "level": 1,
+              "position": 15
+            }
+          ],
+          "correct": true
+        },
+        {
+          "cards": [
+            {
+              "level": 0,
+              "position": 3
+            },
+            {
+              "level": 0,
+              "position": 6
+            },
+            {
+              "level": 0,
+              "position": 11
+            },
+            {
+              "level": 0,
+              "position": 13
+            }
+          ],
+          "correct": true
+        },
+        {
+          "cards": [
+            {
+              "level": 2,
+              "position": 2
+            },
+            {
+              "level": 2,
+              "position": 7
+            },
+            {
+              "level": 3,
+              "position": 8
+            },
+            {
+              "level": 2,
+              "position": 9
+            }
+          ],
+          "correct": false
+        },
+        {
+          "cards": [
+            {
+              "level": 2,
+              "position": 7
+            },
+            {
+              "level": 3,
+              "position": 8
+            },
+            {
+              "level": 2,
+              "position": 9
+            },
+            {
+              "level": 2,
+              "position": 12
+            }
+          ],
+          "correct": false
+        },
+        {
+          "cards": [
+            {
+              "level": 3,
+              "position": 5
+            },
+            {
+              "level": 2,
+              "position": 7
+            },
+            {
+              "level": 3,
+              "position": 8
+            },
+            {
+              "level": 2,
+              "position": 9
+            }
+          ],
+          "correct": false
+        },
+        {
+          "cards": [
+            {
+              "level": 2,
+              "position": 2
+            },
+            {
+              "level": 3,
+              "position": 5
+            },
+            {
+              "level": 2,
+              "position": 7
+            },
+            {
+              "level": 2,
+              "position": 9
+            }
+          ],
+          "correct": false
+        }
+      ],
+      "isPlayingArchive": false,
+      "mistakes": 4,
+      "puzzleComplete": true,
+      "puzzleWon": false,
+      "solvedCategories": [
+        {
+          "cards": [
+            {
+              "level": 1,
+              "position": 1
+            },
+            {
+              "level": 1,
+              "position": 4
+            },
+            {
+              "level": 1,
+              "position": 10
+            },
+            {
+              "level": 1,
+              "position": 15
+            }
+          ],
+          "level": 1,
+          "orderSolved": 1
+        },
+        {
+          "cards": [
+            {
+              "level": 0,
+              "position": 3
+            },
+            {
+              "level": 0,
+              "position": 6
+            },
+            {
+              "level": 0,
+              "position": 11
+            },
+            {
+              "level": 0,
+              "position": 13
+            }
+          ],
+          "level": 0,
+          "orderSolved": 2
+        }
+      ]
+    },
+    "puzzle_id": "1361",
+    "game": "connections",
+    "user_id": 0,
+    "version": "1",
+    "timestamp": 1794323090,
+    "print_date": "2026-11-10",
+    "schema_version": "0.52.0"
+  },
+  "mini_2026_12_19": {
+    "game_data": {
+      "cells": [
+        {
+          "guess": "A"
+        },
+        {
+          "guess": "B"
+        }
+      ],
+      "checked": [],
+      "completionFraction": 1,
+      "confirmed": [],
+      "firstSolve": 67,
+      "firstSolveDate": "2026-12-19T15:47:28.000-07:00",
+      "firstSolveRevealedOrReset": false,
+      "firstSolveUsedAid": false,
+      "isAutocheckEnabled": false,
+      "isTimerReset": false,
+      "modified": [],
+      "penciled": [],
+      "playTimeSeconds": 67,
+      "puzzleInfoSeen": false,
+      "revealed": [],
+      "star": "gold"
+    },
+    "puzzle_id": "24661",
+    "game": "crossword_mini",
+    "user_id": 0,
+    "version": "1",
+    "timestamp": 1797720448,
+    "print_date": "2026-12-19",
+    "schema_version": "0.53.1",
+    "client": [
+      "web"
+    ]
+  },
+  "mini_2026_12_09_unfinished": {
+    "game_data": {
+      "checked": [],
+      "completionFraction": 0.3103448275862069,
+      "confirmed": [],
+      "isAutocheckEnabled": false,
+      "isTimerReset": false,
+      "modified": [],
+      "penciled": [],
+      "playTimeSeconds": 65,
+      "puzzleInfoSeen": false,
+      "revealed": [],
+      "star": ""
+    },
+    "puzzle_id": "24821",
+    "game": "crossword_mini",
+    "user_id": 0,
+    "version": "1",
+    "timestamp": 1796869327,
+    "print_date": "2026-12-09",
+    "schema_version": "0.53.1",
+    "client": [
+      "web"
+    ]
+  },
+  "midi_2026_12_09": {
+    "game_data": {
+      "checked": [],
+      "completionFraction": 1,
+      "confirmed": [],
+      "firstSolve": 928,
+      "firstSolveDate": "2026-12-09T20:17:30.000-06:00",
+      "firstSolveRevealedOrReset": false,
+      "firstSolveUsedAid": false,
+      "isAutocheckEnabled": false,
+      "isTimerReset": false,
+      "modified": [],
+      "penciled": [
+        4,
+        5,
+        7,
+        14,
+        15,
+        17,
+        24,
+        25,
+        27,
+        29,
+        45,
+        47,
+        49,
+        85
+      ],
+      "playTimeSeconds": 928,
+      "puzzleInfoSeen": false,
+      "revealed": [],
+      "star": "gold"
+    },
+    "puzzle_id": "24627",
+    "game": "crossword_midi",
+    "user_id": 0,
+    "version": "1",
+    "timestamp": 1796869051,
+    "print_date": "2026-12-09",
+    "schema_version": "0.53.1",
+    "client": [
+      "web"
+    ]
+  },
+  "daily_2026_12_19_opened": {
+    "game_data": {
+      "checked": [],
+      "completionFraction": 0,
+      "confirmed": [],
+      "isAutocheckEnabled": false,
+      "isTimerReset": false,
+      "modified": [],
+      "penciled": [],
+      "playTimeSeconds": 0,
+      "puzzleInfoSeen": false,
+      "revealed": [],
+      "star": ""
+    },
+    "puzzle_id": "24746",
+    "game": "crossword_daily",
+    "user_id": 0,
+    "version": "1",
+    "timestamp": 1797720787,
+    "print_date": "2026-12-19",
+    "schema_version": "0.53.1",
+    "client": [
+      "web"
+    ]
+  }
+}
