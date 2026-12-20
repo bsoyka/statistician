@@ -202,3 +202,15 @@ def test_unfinished_games_dont_count_against_the_win_rate():
     stats = compute_game_stats("wordle", results, today=date(2026, 12, 19))
     assert (stats["played_total"], stats["win_rate_pct"], stats["unfinished_total"]) == (2, 100, 1)
     assert stats["current_win_streak"] == 1
+
+
+def test_unfinished_games_arent_losses_in_game_stats():
+    lost = parse("wordle", "share_text", "Wordle 1,997 X/6")
+    abandoned = {**parse("wordle", "share_text", "Wordle 1,998 4/6"), "solved": False, "complete": False, "guesses": None}
+    results = [{"puzzle_date": "2026-12-17", "parsed": lost}, {"puzzle_date": "2026-12-18", "parsed": abandoned}]
+    assert compute_game_stats("wordle", results)["guesses_x_total"] == 1
+
+    finished = parse("connections", "share_text", "Connections\nPuzzle #1\n🟨🟨🟨🟨\n🟩🟩🟩🟩\n🟦🟦🟦🟦\n🟪🟪🟪🟪")
+    stuck = {**finished, "solved": False, "complete": False, "mistakes": 3}
+    results = [{"puzzle_date": "2026-12-17", "parsed": finished}, {"puzzle_date": "2026-12-18", "parsed": stuck}]
+    assert compute_game_stats("connections", results)["avg_mistakes"] == Decimal("0.00")

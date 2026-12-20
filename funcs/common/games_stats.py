@@ -132,11 +132,12 @@ def head_to_head(player: str, other: str, results: list[dict]) -> dict:
 
 
 def _wordle(results: list[dict]) -> dict:
-    parsed = [_p(r) for r in results]
+    parsed = [_p(r) for r in results if _p(r).get("complete", True)]
     solved = [p for p in parsed if p["solved"]]
     stats = {
         "hard_mode_pct": _pct(sum(1 for p in parsed if p.get("hard_mode")), len(parsed)),
         "avg_guesses": _avg([p["guesses"] for p in solved]),
+        # Finished losses only: an abandoned game isn't an X.
         "guesses_x_total": len(parsed) - len(solved),
     }
     counts = Counter(p["guesses"] for p in solved)
@@ -159,7 +160,8 @@ def _wordle(results: list[dict]) -> dict:
 
 
 def _connections(results: list[dict]) -> dict:
-    parsed = [_p(r) for r in results]
+    # Finished puzzles only, so an abandoned one doesn't skew the averages.
+    parsed = [_p(r) for r in results if _p(r).get("complete", True)]
     solved = [p for p in parsed if p["solved"]]
     stats = {
         "avg_mistakes": _avg([p["mistakes"] for p in parsed]),
