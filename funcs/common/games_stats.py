@@ -279,15 +279,17 @@ def _tempotuner(results: list[dict]) -> dict:
 
 def _crossword(results: list[dict]) -> dict:
     solved = [r for r in results if _p(r)["solved"]]
-    times = [_p(r)["time_s"] for r in solved]
+    timed = [r for r in solved if not _p(r).get("time_suspect")]
+    times = [_p(r)["time_s"] for r in timed]
     stats = {
+        "suspect_time_total": len(solved) - len(timed),
         "clean_total": sum(1 for r in solved if _p(r)["clean"]),
         "clean_pct": _pct(sum(1 for r in solved if _p(r)["clean"]), len(solved)),
         "best_time_s": min(times) if times else None,
         "avg_time_s": _avg(times, places=0),
         "avg_time_s_recent": _avg(times[-RECENT:], places=0),
     }
-    for day, day_results in _by_weekday(solved).items():
+    for day, day_results in _by_weekday(timed).items():
         day_times = [_p(r)["time_s"] for r in day_results]
         stats[f"best_time_s_{day}"] = min(day_times)
         stats[f"avg_time_s_{day}"] = _avg(day_times, places=0)
