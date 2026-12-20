@@ -145,7 +145,7 @@ def test_log_results_detects_games_and_reports_by_index(nyt_states):
                 {"raw": WORDLE},
                 {"raw": "not a game"},
                 {"source": "nyt_state", "game": "wordle", "raw": nyt_states["wordle_2026_10_30"]},
-                {"raw": "Pour #72 · 353/500\n⭐⭐⬛🟥🟧", "puzzle_date": "2026-12-11"},
+                {"raw": "HUEMAN #193 🎨\nLevel 15 of 60 · 0:33 · Top 6%", "puzzle_date": "2026-12-19"},
             ]
         },
     )
@@ -153,7 +153,7 @@ def test_log_results_detects_games_and_reports_by_index(nyt_states):
     assert [(r["index"], r["status"], r["game"]) for r in out["results"]] == [
         (0, "created", "wordle"),
         (2, "upgraded", "wordle"),
-        (3, "created", "pour"),
+        (3, "created", "hueman"),
     ]
     assert out["results"][0]["headline"] == 4
     assert [e["index"] for e in out["errors"]] == [1]
@@ -175,12 +175,12 @@ def test_list_results_limit_and_raw():
         "log_results",
         {
             "results": [
-                {"raw": f"Pour #{n} · {n}/500\n⭐⭐⭐⭐⭐", "puzzle_date": f"2026-12-{n - 60:02}"}
+                {"raw": f"HUEMAN #{n}\nLevel {n - 60} of 60 · 0:30", "puzzle_date": f"2026-12-{n - 60:02}"}
                 for n in range(70, 75)
             ]
         },
     )
-    out = ok("list_results", {"game": "pour", "limit": 2})
+    out = ok("list_results", {"game": "hueman", "limit": 2})
     assert out["total_matches"] == 5
     assert [r["puzzle"] for r in out["results"]] == ["73", "74"]
     assert "sources" not in out["results"][0]

@@ -93,7 +93,10 @@ TOOLS = [
             "Returns created, upgraded or unchanged for each, plus per-index errors. "
             "`game` can be left out for share text and is detected. `puzzle_date` "
             "is required only for games whose puzzle number doesn't imply a date "
-            "(Chainle, Perceptle, Pour, Size It Up, Plain): use the day it was played."
+            "(freehand, vocalstim, HUEMAN, TempoTuner, dialed.gg): use the day it was "
+            "played. TempoTuner shares only an image: log it typed up as "
+            "'TempoTuner Daily #N', the song, '<yours> you · <actual> actual BPM', "
+            "'🎯 <score>/100'."
         ),
         "inputSchema": {
             "type": "object",

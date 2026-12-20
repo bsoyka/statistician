@@ -31,27 +31,27 @@ def test_no_results_no_stats():
 
 def test_connections(game_log):
     stats = compute_game_stats("connections", results_from_log(game_log, "connections"), today=date(2026, 12, 19))
-    assert stats["played_total"] == 6
-    assert stats["solved_total"] == 5
-    assert stats["win_rate_pct"] == 83
+    assert stats["played_total"] == 7
+    assert stats["solved_total"] == 6
+    assert stats["win_rate_pct"] == 86
     assert stats["perfect_total"] == 3
-    assert stats["avg_mistakes"] == Decimal("1.00")  # 0+0+1+0+1+4 over 6
-    assert stats["purple_first_pct"] == 20
-    assert stats["reverse_rainbow_pct"] == 20
-    assert stats["intended_order_pct"] == 20
-    assert stats["avg_solve_position_yellow"] == Decimal("1.80")  # 1, 4, 1, 2, 1
+    assert stats["avg_mistakes"] == Decimal("1.00")  # 0+0+1+0+1+4+1 over 7
+    assert stats["purple_first_pct"] == 17
+    assert stats["reverse_rainbow_pct"] == 17
+    assert stats["intended_order_pct"] == 17
+    assert stats["avg_solve_position_yellow"] == Decimal("1.83")  # 1, 4, 1, 2, 1, 2
     assert stats["most_mixed_colors"] == "blue/purple"
-    assert stats["most_mixed_colors_total"] == 6
+    assert stats["most_mixed_colors_total"] == 7
     assert stats["max_streak"] == 3  # 10-28 to 10-30
-    assert stats["current_streak"] == 0
+    assert stats["current_streak"] == 1
 
 
 def test_wordle_from_share_text(game_log):
     stats = compute_game_stats("wordle", results_from_log(game_log, "wordle"))
-    assert stats["played_total"] == 2
-    assert stats["avg_guesses"] == Decimal("5.00")
+    assert stats["played_total"] == 3
+    assert stats["avg_guesses"] == Decimal("4.67")
     assert stats["guesses_6_total"] == 1
-    assert stats["guesses_4_total"] == 1
+    assert stats["guesses_4_total"] == 2
     assert stats["hard_mode_pct"] == 100
     assert stats["avg_guesses_wed"] == Decimal("6.00")  # 2026-10-28
     assert "avg_letters_known_after_2" not in stats  # share text has no words
@@ -69,16 +69,51 @@ def test_krillion(game_log):
     assert stats["played_total"] == 10
     assert stats["best_score"] == 410
     assert stats["avg_score"] == Decimal("309.00")
-    assert stats["tier_fish_total"] == 28
+    assert stats["tier_schooler_total"] == 28
+    assert stats["tier_deep_cut_total"] == 10
+    assert "win_rate_pct" not in stats  # Krillion can't be lost
     assert stats["avg_round_1"] == Decimal("41.50")
     assert stats["current_streak"] == 1
 
 
 def test_perceptle(game_log):
     stats = compute_game_stats("perceptle", results_from_log(game_log, "perceptle"))
-    assert stats["category_1_emoji"] == "🔢"
-    assert stats["category_1_avg"] == Decimal("87.00")
+    assert stats["avg_count"] == Decimal("84.00")  # 87, 81
+    assert stats["avg_tempo"] == Decimal("34.50")
+    assert (stats["best_test"], stats["worst_test"]) == ("split", "tempo")
     assert stats["most_common_grade"] == "B"
+
+
+def test_scored_games_have_no_win_stats(game_log):
+    for game in ("pour", "chainle", "poople", "perceptle"):
+        stats = compute_game_stats(game, results_from_log(game_log, game), today=date(2026, 12, 19))
+        assert not {"solved_total", "win_rate_pct", "current_win_streak"} & stats.keys(), game
+
+
+def test_pour_and_chainle_tiers(game_log):
+    pour = compute_game_stats("pour", results_from_log(game_log, "pour"))
+    assert (pour["tier_perfect_total"], pour["tier_rough_total"], pour["tier_way_off_total"]) == (3, 3, 1)
+    chainle = compute_game_stats("chainle", results_from_log(game_log, "chainle"))
+    assert (chainle["tier_red_total"], chainle["tier_yellow_total"]) == (2, 6)
+    assert chainle["avg_tier_rank_pair_1"] == Decimal("1.50")  # orange, red
+    assert chainle["avg_percentile"] == Decimal("30.50")
+
+
+def test_poople_par(game_log):
+    stats = compute_game_stats("poople", results_from_log(game_log, "poople"))
+    assert stats["avg_over_par"] == Decimal("0.50")  # 5/5, 6/5
+    assert stats["at_par_pct"] == 50
+
+
+def test_new_games(game_log):
+    for game, key, value in (
+        ("freehand", "avg_timed", Decimal("29.00")),
+        ("vocalstim", "avg_cue_offset_s", Decimal("0.43")),
+        ("hueman", "best_level", 15),
+        ("tempotuner", "avg_bpm_error", Decimal("1.00")),
+        ("dialed_time", "best_score", Decimal("47.96")),
+    ):
+        assert compute_game_stats(game, results_from_log(game_log, game))[key] == value, game
 
 
 def test_crossword(nyt_states):
@@ -101,8 +136,8 @@ def test_crossword(nyt_states):
 
 def test_overall(game_log):
     stats = compute_overall_stats(results_from_log(game_log), today=date(2026, 12, 19))
-    assert stats["results_total"] == 27
-    assert stats["games_played_total"] == 10
+    assert stats["results_total"] == 36
+    assert stats["games_played_total"] == 14
     assert stats["days_played_total"] == 11
     assert stats["current_streak_days"] == 1
     assert stats["favorite_time_of_day"] == "morning"

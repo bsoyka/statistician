@@ -30,7 +30,7 @@ def test_batch_reports_each_record_by_its_index(nyt_states):
             {"game": "wordle", "source": "share_text", "raw": WORDLE},
             {"game": "tetris", "source": "share_text", "raw": "x"},
             {"game": "wordle", "source": "nyt_state", "raw": nyt_states["wordle_2026_10_30"]},
-            {"game": "pour", "source": "share_text", "raw": "Pour #72 · 353/500\n⭐⭐⬛🟥🟧"},
+            {"game": "hueman", "source": "share_text", "raw": "HUEMAN #193 🎨\nLevel 15 of 60 · 0:33 · Top 6%"},
         ]
     )
     assert status == 200

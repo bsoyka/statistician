@@ -1,7 +1,10 @@
 """Backfill daily game results into the activity table.
 
 Inputs, any combination:
-  --vault PATH   the vault prototype's games.json
+  --log PATH     the vault's Personal/Game log.md, read directly (raw share
+                 text is the source of truth, and games.json only knows the
+                 games the prototype's parsers did)
+  --vault PATH   the vault prototype's games.json (for its Backfill rows)
   --nyt PATH     a JSON file of NYT state objects: {"states": [...]} or a list,
                  as returned by /svc/games/state/<game>/latests
   --snapshot PATH --snapshot-date YYYY-MM-DD
@@ -19,9 +22,10 @@ the real table named by ACTIVITY_TABLE, with AWS credentials set.
 
 import argparse
 import json
-from datetime import date
 import os
+import re
 import sys
+from datetime import date
 from collections import Counter
 from pathlib import Path
 
@@ -33,10 +37,10 @@ VAULT_GAMES = {
     "Perceptle": "perceptle",
     "Pour": "pour",
     "Truth Sweeper": "truth_sweeper",
-    "Size It Up": "size_it_up",
     "Poople": "poople",
-    "Plain": "plain",
 }
+# No longer tracked (Ben, 2026-12-19): skipped quietly.
+DROPPED_GAMES = {"Size It Up", "Plain"}
 NYT_GAMES = {
     "wordleV2": "wordle",
     "connections": "connections",
@@ -46,10 +50,35 @@ NYT_GAMES = {
 }
 
 
+_LOG_ENTRY = re.compile(r"^## (\S+)\n```\n(.*?)\n```", re.MULTILINE | re.DOTALL)
+
+
+def log_records(path: Path) -> tuple[list[dict], list[tuple]]:
+    """Every entry in the Game log, and the ones no parser takes. An entry's
+    heading is when it was logged, which dates games whose share text has no
+    puzzle number (or no year)."""
+    from common.games_parse import detect_game
+
+    records, unknown = [], []
+    for logged, raw in _LOG_ENTRY.findall(path.read_text()):
+        if raw.startswith(("Size It Up", "Plain #")):
+            continue  # dropped
+        game = detect_game(raw)
+        if game is None:
+            unknown.append(("?", "share_text", f"no parser for entry logged {logged}: {raw.splitlines()[0]!r}"))
+            continue
+        records.append(
+            {"game": game, "source": "share_text", "raw": raw, "puzzle_date": logged[:10], "played_at": logged}
+        )
+    return records, unknown
+
+
 def vault_records(path: Path) -> list[dict]:
     plays = json.loads(path.read_text())["plays"]
     records = []
     for play in plays:
+        if play["game"] in DROPPED_GAMES:
+            continue
         game = VAULT_GAMES.get(play["game"])
         if game is None:
             print(f"skipping unknown vault game {play['game']!r}", file=sys.stderr)
@@ -101,6 +130,7 @@ def iso_date(value: str) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--log", type=Path)
     parser.add_argument("--vault", type=Path)
     parser.add_argument("--nyt", type=Path)
     parser.add_argument("--snapshot", type=Path)
@@ -120,7 +150,11 @@ def main() -> None:
     from common.games_parse import GameParseError
     from common.games_table import prepare_record, put_results_batch, put_snapshot
 
-    raw_records = []
+    raw_records, errors = [], []
+    if args.log:
+        logged, unknown = log_records(args.log)
+        raw_records += logged
+        errors += unknown
     if args.vault:
         raw_records += vault_records(args.vault)
     if args.nyt:
@@ -128,7 +162,7 @@ def main() -> None:
         raw_records += nyt
         print(f"skipped {skipped} NYT states that were opened but not played", file=sys.stderr)
 
-    prepared, errors, warnings = [], [], []
+    prepared, warnings = [], []
     for record in raw_records:
         try:
             ready = prepare_record(record)
