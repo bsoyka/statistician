@@ -11,5 +11,11 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "moto[dynamodb]>=5.2.7",
+    "pytest>=9.2.0",
     "zizmor>=1.27.0",
 ]
+
+[tool.pytest.ini_options]
+pythonpath = ["funcs", "tests"]
+testpaths = ["tests"]

@@ -1,0 +1,261 @@
+import pytest
+from common.games_parse import (
+    GAME_SOURCES,
+    GAMES,
+    PUZZLE_ONE,
+    GameParseError,
+    date_for_puzzle,
+    detect_game,
+    parse,
+    slim_source,
+)
+
+# What every entry in the copied game log should parse to: the game, the
+# puzzle, and the fields that matter most for that game.
+EXPECTED_LOG = [
+    ("connections", "1235", {"solved": True, "mistakes": 0, "order": ["yellow", "green", "blue", "purple"]}),
+    ("wordle", "1957", {"solved": True, "guesses": 6, "hard_mode": True}),
+    ("krillion", "105", {"total": 410, "tiers": ["fish", "lantern", "fish", "squid", "squid", "lantern", "squid"]}),
+    ("connections", "1236", {"mistakes": 0, "reverse_rainbow": True, "purple_first": True}),
+    ("krillion", "106", {"total": 240, "round_scores": [30, 60, 30, 30, 30, 0, 60]}),
+    ("connections", "1237", {"solved": True, "mistakes": 1, "order": ["yellow", "green", "purple", "blue"]}),
+    ("wordle", "1959", {"guesses": 4, "hard_mode": True}),
+    ("krillion", "107", {"total": 305}),
+    ("chainle", "72", {"total": 3070, "percentile": 41, "squares": "🟧🟨🟨🟧🟨"}),
+    ("krillion", "108", {"total": 160}),
+    ("connections", "1241", {"mistakes": 0, "purple_first": False}),
+    ("krillion", "111", {"total": 410}),
+    ("connections", "1242", {"solved": True, "mistakes": 1}),
+    ("krillion", "112", {"total": 240}),
+    ("krillion", "116", {"total": 365}),
+    ("connections", "1248", {"solved": False, "mistakes": 4, "order": ["green", "yellow"], "headline": "lost", "score": -1}),
+    ("perceptle", "147", {"grade": "B", "score": 81, "category_scores": [87, 84, 98, 48, 88]}),
+    ("pour", "72", {"total": 353, "squares": "⭐⭐⬛🟥🟧"}),
+    ("truth_sweeper", "66", {"solved": True, "hearts": 2, "seconds": 352}),
+    ("size_it_up", "124", {"total": 220, "round_scores": [0, 39, 96, 1, 84]}),
+    ("poople", "484", {"solved": True, "guesses": 5, "score": 1}),
+    ("plain", "55", {"meters": 1017, "headline": "1,017 m", "score": -1017}),
+    ("krillion", "149", {"total": 385}),
+    ("poople", "490", {"solved": False, "guesses": None, "headline": "X"}),
+    ("krillion", "155", {"total": 275}),
+    ("krillion", "157", {"total": 300}),
+    ("truth_sweeper", "74", {"hearts": 3, "seconds": 221, "headline": "3❤ 3:41"}),
+]
+
+
+def test_every_log_entry_parses_as_expected(game_log):
+    assert len(game_log) == len(EXPECTED_LOG)
+
+    for (timestamp, text), (game, puzzle, fields) in zip(game_log, EXPECTED_LOG):
+        assert detect_game(text) == game, timestamp
+        parsed = parse(game, "share_text", text)
+        assert parsed["puzzle"] == puzzle, timestamp
+        assert parsed["warnings"] == [], timestamp
+        for key, value in fields.items():
+            assert parsed[key] == value, (timestamp, key)
+
+
+def test_puzzle_numbers_land_on_the_logged_date(game_log):
+    """Every game with a known epoch maps its number to the day it was logged
+    (all of these entries were logged the same day they were played)."""
+    for timestamp, text in game_log:
+        game = detect_game(text)
+        parsed = parse(game, "share_text", text)
+        if game in PUZZLE_ONE:
+            assert parsed["puzzle_date"] == timestamp[:10], (timestamp, game)
+        else:
+            assert parsed["puzzle_date"] is None
+
+
+def test_every_result_has_the_shared_fields(game_log):
+    for _, text in game_log:
+        parsed = parse(detect_game(text), "share_text", text)
+        for key in ("puzzle", "puzzle_date", "solved", "headline", "score", "played_at", "warnings"):
+            assert key in parsed
+
+
+def test_backfill_rows_parse_like_share_text():
+    assert parse("wordle", "backfill", "Wordle 750 3/6") == parse(
+        "wordle", "share_text", "Wordle 750 3/6"
+    )
+    parsed = parse("wordle", "backfill", "Wordle 750 3/6")
+    assert parsed["guesses"] == 3
+    assert parsed["hard_mode"] is False
+    assert parsed["puzzle_date"] == "2023-07-09"
+
+
+def test_failed_wordle():
+    parsed = parse("wordle", "share_text", "Wordle 1,000 X/6")
+    assert parsed["solved"] is False
+    assert parsed["guesses"] is None
+    assert parsed["score"] == 0
+
+
+def test_krillion_mismatch_is_a_warning_not_an_error():
+    parsed = parse("krillion", "share_text", "Krillion #120 🦐\n400\n\n🐟🦑")
+    assert parsed["total"] == 400
+    assert parsed["warnings"]
+
+
+def test_unknown_text_is_rejected():
+    assert detect_game("just some text") is None
+    with pytest.raises(GameParseError):
+        parse("wordle", "share_text", "Connections\nPuzzle #1")
+    with pytest.raises(GameParseError):
+        parse("wordle", "share_text", "")
+
+
+def test_unsupported_source_is_rejected():
+    with pytest.raises(GameParseError):
+        parse("pour", "nyt_state", {})
+    with pytest.raises(GameParseError):
+        parse("crossword_mini", "share_text", "Mini 0:45")
+    with pytest.raises(GameParseError):
+        parse("tetris", "share_text", "Tetris 1")
+
+
+def test_every_game_has_sources():
+    assert set(GAME_SOURCES) == set(GAMES)
+
+
+def test_date_for_puzzle():
+    assert date_for_puzzle("wordle", "1") == "2021-06-20"
+    assert date_for_puzzle("connections", "1") == "2023-06-12"
+    assert date_for_puzzle("pour", "72") is None
+
+
+# --- NYT state --------------------------------------------------------------
+
+
+def test_wordle_state(nyt_states):
+    parsed = parse("wordle", "nyt_state", nyt_states["wordle_2026_10_30"])
+    assert parsed["puzzle"] == "1959"
+    assert parsed["nyt_puzzle_id"] == "672"
+    assert parsed["puzzle_date"] == "2026-10-30"
+    assert parsed["solved"] is True
+    assert parsed["guesses"] == 4
+    assert parsed["hard_mode"] is True
+    assert parsed["guess_words"] == ["slate", "slope", "slime", "slide"]
+    assert parsed["answer"] == "slide"
+    assert parsed["played_at"] == "2026-10-30T14:21:57Z"
+
+
+def test_wordle_state_matches_its_share_text(nyt_states, game_log):
+    """NYT's state and the share text for the same day agree, down to the
+    colors worked out from the guess words."""
+    share = next(text for _, text in game_log if text.startswith("Wordle 1,959"))
+    from_share = parse("wordle", "share_text", share)
+    from_state = parse("wordle", "nyt_state", nyt_states["wordle_2026_10_30"])
+
+    for key in ("puzzle", "puzzle_date", "solved", "guesses", "hard_mode", "headline", "score"):
+        assert from_state[key] == from_share[key], key
+    assert from_state["rows"] == [row.replace("⬜", "⬛") for row in from_share["rows"]]
+
+
+def test_wordle_colors_handle_repeated_letters():
+    state = {
+        "game": "wordleV2",
+        "puzzle_id": "1",
+        "print_date": "2026-01-01",
+        "game_data": {"boardState": ["eerie", "theme"], "status": "WIN"},
+    }
+    assert parse("wordle", "nyt_state", state)["rows"] == ["🟨⬛⬛⬛🟩", "🟩🟩🟩🟩🟩"]
+
+
+def test_connections_state_matches_its_share_text(nyt_states, game_log):
+    share = next(text for _, text in game_log if "Puzzle #1248" in text)
+    from_share = parse("connections", "share_text", share)
+    from_state = parse("connections", "nyt_state", nyt_states["connections_2026_11_10"])
+
+    for key in ("puzzle", "puzzle_date", "solved", "mistakes", "order", "guesses", "headline", "score"):
+        assert from_state[key] == from_share[key], key
+    assert from_state["nyt_puzzle_id"] == "1361"
+    assert from_state["complete"] is True
+
+
+def test_solved_crossword(nyt_states):
+    parsed = parse("crossword_mini", "nyt_state", nyt_states["mini_2026_12_19"])
+    assert parsed["solved"] is True
+    assert parsed["time_s"] == 67
+    assert parsed["headline"] == "1:07"
+    assert parsed["score"] == -67
+    assert parsed["clean"] is True
+    assert parsed["star"] == "gold"
+    assert parsed["puzzle"] == "24661"
+    assert parsed["puzzle_date"] == "2026-12-19"
+    assert parsed["played_at"] == "2026-12-19T15:47:28-07:00"
+
+    midi = parse("crossword_midi", "nyt_state", nyt_states["midi_2026_12_09"])
+    assert midi["headline"] == "15:28"
+
+
+def test_unfinished_and_unstarted_crosswords(nyt_states):
+    unfinished = parse("crossword_mini", "nyt_state", nyt_states["mini_2026_12_09_unfinished"])
+    assert unfinished["solved"] is False
+    assert unfinished["started"] is True
+    assert unfinished["completion_pct"] == 31
+    assert unfinished["score"] is None
+
+    opened = parse("crossword_daily", "nyt_state", nyt_states["daily_2026_12_19_opened"])
+    assert opened["started"] is False
+
+
+def test_crossword_with_aid_isnt_clean(nyt_states):
+    state = nyt_states["mini_2026_12_19"]
+    state = {**state, "game_data": {**state["game_data"], "firstSolveUsedAid": True}}
+    assert parse("crossword_mini", "nyt_state", state)["clean"] is False
+
+
+def test_nyt_state_for_the_wrong_game_is_rejected(nyt_states):
+    with pytest.raises(GameParseError):
+        parse("connections", "nyt_state", nyt_states["wordle_2026_10_30"])
+    with pytest.raises(GameParseError):
+        parse("wordle", "nyt_state", "not an object")
+
+
+def test_slim_source_drops_crossword_boards(nyt_states):
+    state = nyt_states["mini_2026_12_19"]
+    slim = slim_source("crossword_mini", "nyt_state", state)
+    assert "cells" not in slim["game_data"]
+    assert slim["game_data"]["firstSolve"] == 67
+    assert "cells" in state["game_data"]  # the original is left alone
+
+    wordle = nyt_states["wordle_2026_10_30"]
+    assert slim_source("wordle", "nyt_state", wordle) is wordle
+
+
+# --- Krillion localStorage --------------------------------------------------
+
+# Synthetic: shaped after the issue's description of krillion:stats:v1, since
+# no real export was available yet. Replace with a real one when it is.
+KRILLION_LOCAL = {
+    "puzzle": 157,
+    "date": "2026-12-19",
+    "total": 300,
+    "rounds": [
+        {"prompt": "p1", "answer": "a1", "tier": "🐟", "score": 30},
+        {"prompt": "p2", "answer": "a2", "tier": "squid", "score": 60},
+        {"prompt": "p3", "answer": "a3", "tier": "squid", "score": 60},
+        {"prompt": "p4", "answer": "a4", "tier": "squid"},
+        {"prompt": "p5", "answer": "a5", "tier": "fish", "score": 30},
+        {"prompt": "p6", "answer": "a6", "tier": "fish", "score": 30},
+        {"prompt": "p7", "answer": "a7", "tier": "fish", "score": 30},
+    ],
+}
+
+
+def test_krillion_local_matches_its_share_text(game_log):
+    share = next(text for _, text in game_log if text.startswith("Krillion #157"))
+    from_share = parse("krillion", "share_text", share)
+    from_local = parse("krillion", "krillion_local", KRILLION_LOCAL)
+
+    for key in ("puzzle", "puzzle_date", "total", "tiers", "round_scores", "score"):
+        assert from_local[key] == from_share[key], key
+    assert from_local["prompts"][0] == "p1"
+    assert from_local["answers"][-1] == "a7"
+
+
+def test_krillion_local_rejects_unknown_tiers():
+    entry = {**KRILLION_LOCAL, "rounds": [{"tier": "shark"}]}
+    with pytest.raises(GameParseError):
+        parse("krillion", "krillion_local", entry)
