@@ -96,7 +96,9 @@ TOOLS = [
             "(freehand, vocalstim, HUEMAN, TempoTuner, dialed.gg): use the day it was "
             "played. TempoTuner shares only an image: log it typed up as "
             "'TempoTuner Daily #N', the song, '<yours> you · <actual> actual BPM', "
-            "'🎯 <score>/100'."
+            "'🎯 <score>/100'. For a Krillion export (the krillion:stats:v1 "
+            "localStorage value), send each day in its `history` as its own record: "
+            "game krillion, source krillion_local, raw the day's entry."
         ),
         "inputSchema": {
             "type": "object",
