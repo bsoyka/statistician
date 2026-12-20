@@ -18,10 +18,9 @@ import hmac
 import json
 import os
 import time
-from datetime import date
 
 import boto3
-from common.games_parse import GAMES, SOURCES, GameParseError, detect_game
+from common.games_parse import GAMES, SOURCES, GameParseError, detect_game, is_iso_date
 from common.games_recompute import OWNER, recompute_games
 from common.games_stats import compute_game_stats, compute_overall_stats, head_to_head
 from common.games_table import (
@@ -38,7 +37,7 @@ from common.response import json_default
 SUPPORTED_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26")
 SERVER_INFO = {"name": "statistician-games", "title": "Statistician games", "version": "1.0.0"}
 SECRET_TTL_S = 300  # how long a rotated secret can take to apply
-MAX_LOG_BATCH = 1000
+MAX_LOG_BATCH = 500  # each result is its own conditional write
 DEFAULT_LIMIT = 200
 
 INSTRUCTIONS = """\
@@ -211,13 +210,16 @@ class ToolError(Exception):
 
 def _date_arg(args: dict, name: str) -> str | None:
     value = args.get(name)
-    if value is None:
-        return None
-    try:
-        date.fromisoformat(value)
-    except (TypeError, ValueError):
-        raise ToolError(f"{name} must be a YYYY-MM-DD date") from None
+    if value is not None and not is_iso_date(value):
+        raise ToolError(f"{name} must be a YYYY-MM-DD date")
     return value
+
+
+def _range_args(args: dict) -> tuple[str | None, str | None]:
+    since, until = _date_arg(args, "since"), _date_arg(args, "until")
+    if since and until and since > until:
+        raise ToolError("since must not be after until")
+    return since, until
 
 
 def _player_arg(args: dict, name: str = "player", default: str | None = OWNER) -> str | None:
@@ -293,11 +295,12 @@ def tool_list_results(args: dict) -> dict:
     if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 2000:
         raise ToolError("limit must be an integer from 1 to 2000")
 
+    since, until = _range_args(args)
     items = list_results(
         game=_game_arg(args),
         player=_player_arg(args, default=None),
-        date_from=_date_arg(args, "since"),
-        date_to=_date_arg(args, "until"),
+        date_from=since,
+        date_to=until,
     )
     items.sort(key=lambda item: (item["puzzle_date"], item["game"], item["player"]))
     shown = items[-limit:]
@@ -316,7 +319,7 @@ def tool_get_stats(args: dict) -> dict:
     others = args.get("compare_with") or []
     if not isinstance(others, list) or not all(is_player_slug(o) for o in others):
         raise ToolError("compare_with must be a list of player slugs")
-    since, until = _date_arg(args, "since"), _date_arg(args, "until")
+    since, until = _range_args(args)
 
     everyone = [player, *[o for o in others if o != player]]
     results = list_results(
@@ -338,7 +341,12 @@ def tool_get_stats(args: dict) -> dict:
 
 def tool_recompute(args: dict) -> dict:
     result = recompute_games(_game_arg(args))
-    return {"reparsed": result["reparsed"], "stats_written": len(result["stats"]), "stats": result["stats"]}
+    return {
+        "reparsed": result["reparsed"],
+        "stats_written": len(result["stats"]),
+        "stats_deleted": result["deleted"],
+        "stats": result["stats"],
+    }
 
 
 def tool_list_players(args: dict) -> dict:

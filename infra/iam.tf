@@ -222,10 +222,12 @@ resource "aws_iam_role_policy" "mcp_games" {
     Version = "2012-10-17"
     Statement = [
       {
+        # Conditional writes, plus the transactional move recompute's
+        # re-parse uses when a result's date changes.
         Sid    = "ReadWriteGameResults"
         Effect = "Allow"
         Action = [
-          "dynamodb:BatchWriteItem",
+          "dynamodb:DeleteItem",
           "dynamodb:GetItem",
           "dynamodb:PutItem",
           "dynamodb:Query"
@@ -233,12 +235,15 @@ resource "aws_iam_role_policy" "mcp_games" {
         Resource = aws_dynamodb_table.activity_records.arn
       },
       {
-        # The recompute tool writes Ben's private games.* stats.
+        # The recompute tool writes Ben's private games.* stats and deletes
+        # ones it no longer produces.
         Sid    = "WriteGameStats"
         Effect = "Allow"
         Action = [
+          "dynamodb:DeleteItem",
           "dynamodb:GetItem",
-          "dynamodb:PutItem"
+          "dynamodb:PutItem",
+          "dynamodb:Scan"
         ]
         Resource = aws_dynamodb_table.singleton_stats.arn
       },

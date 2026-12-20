@@ -166,6 +166,8 @@ def test_bad_arguments_are_tool_errors_not_crashes():
     assert call("list_results", {"since": "soon"})["isError"] is True
     assert call("list_results", {"limit": 0})["isError"] is True
     assert call("get_stats", {"game": "wordle", "compare_with": ["Not Slug"]})["isError"] is True
+    assert call("list_results", {"since": "20261211"})["isError"] is True
+    assert call("get_stats", {"game": "wordle", "since": "2026-12-31", "until": "2026-12-01"})["isError"] is True
 
 
 def test_list_results_limit_and_raw():
