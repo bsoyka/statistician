@@ -46,11 +46,17 @@ def compute_game_stats(game: str, results: list[dict], today: date | None = None
         "played_total": len(results),
         **_streaks([r["puzzle_date"] for r in results], today, "streak"),
     }
-    # Only games you can lose have a win rate worth reporting.
+    # Only games you can lose have a win rate worth reporting. As NYT does,
+    # a Wordle or Connections left unfinished counts as neither a win nor a
+    # loss (an unsolved crossword stays in: it's started but not solved).
     if game in WIN_LOSS_GAMES:
-        solved = sum(1 for r in results if _p(r)["solved"])
+        finished = [
+            r for r in results if game in CROSSWORDS or _p(r).get("complete", True)
+        ]
+        solved = sum(1 for r in finished if _p(r)["solved"])
         stats["solved_total"] = solved
-        stats["win_rate_pct"] = _pct(solved, len(results))
+        stats["win_rate_pct"] = _pct(solved, len(finished))
+        stats["unfinished_total"] = len(results) - len(finished)
         stats.update(_win_streaks(game, results, today))
 
     scores = [_p(r)["score"] for r in results if _p(r)["score"] is not None]

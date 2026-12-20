@@ -106,7 +106,7 @@ def nyt_records(path: Path) -> tuple[list[dict], int]:
         game = NYT_GAMES.get(state.get("game"))
         game_data = state.get("game_data") or {}
         played = (
-            game_data.get("firstSolve") is not None
+            bool(game_data.get("firstSolve"))
             or bool(game_data.get("completionFraction") or game_data.get("playTimeSeconds"))
             if game and game.startswith("crossword")
             else any(game_data.get("boardState") or []) or bool(game_data.get("guesses"))

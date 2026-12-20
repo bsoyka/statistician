@@ -631,8 +631,10 @@ def _connections_state(game_data: dict, print_date: str) -> dict:
 
 
 def _crossword_state(game_data: dict, nyt_id: str) -> dict:
+    # NYT keeps firstSolve at 0 until the puzzle is solved, so only a
+    # positive time means solved.
     seconds = game_data.get("firstSolve")
-    solved = seconds is not None
+    solved = bool(seconds) and seconds > 0
     used_aid = bool(game_data.get("firstSolveUsedAid"))
     revealed = bool(game_data.get("firstSolveRevealedOrReset"))
     completion = game_data.get("completionFraction") or 0

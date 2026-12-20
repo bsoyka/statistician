@@ -349,3 +349,11 @@ def test_a_garbled_vocalstim_song_line_is_a_warning():
     parsed = parse("vocalstim", "share_text", "vocalstim #86 · cue the vocals\n🟨 ’79 dance · 0..49s late\n🎤 2,367 pts")
     assert parsed["rounds"] == []
     assert parsed["warnings"] == ["1 song line(s) not understood"]
+
+
+def test_a_crossword_with_first_solve_zero_is_unsolved(nyt_states):
+    state = nyt_states["mini_2026_12_09_unfinished"]
+    zeroed = {**state, "game_data": {**state["game_data"], "firstSolve": 0}}
+    parsed = parse("crossword_mini", "nyt_state", zeroed)
+    assert parsed["solved"] is False
+    assert parsed["headline"] == "unsolved"

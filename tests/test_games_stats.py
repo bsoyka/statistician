@@ -190,3 +190,15 @@ def test_days_played_count_when_played_not_puzzle_dates():
     stats = compute_overall_stats(results, today=date(2026, 12, 19))
     assert stats["days_played_total"] == 1
     assert stats["current_streak_days"] == 1
+
+
+def test_unfinished_games_dont_count_against_the_win_rate():
+    won = parse("wordle", "share_text", "Wordle 1,998 4/6")
+    unfinished = {**won, "solved": False, "complete": False, "guesses": None}
+    results = [
+        {"puzzle_date": "2026-12-18", "parsed": won},
+        {"puzzle_date": "2026-12-19", "parsed": unfinished},
+    ]
+    stats = compute_game_stats("wordle", results, today=date(2026, 12, 19))
+    assert (stats["played_total"], stats["win_rate_pct"], stats["unfinished_total"]) == (2, 100, 1)
+    assert stats["current_win_streak"] == 1
