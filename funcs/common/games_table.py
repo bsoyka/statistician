@@ -21,6 +21,7 @@ merges again.
 import os
 import re
 from collections import defaultdict
+from datetime import date
 from decimal import Decimal
 
 import boto3
@@ -70,6 +71,21 @@ def is_player_slug(value: object) -> bool:
     return isinstance(value, str) and bool(_SLUG.match(value))
 
 
+def _nearest_month_day(near: str, month: int, day: int) -> str | None:
+    """The date with this month and day closest to `near`, so a Dec 31 share
+    logged on Jan 1 stays in the old year."""
+    anchor = date.fromisoformat(near)
+    candidates = []
+    for year in (anchor.year - 1, anchor.year, anchor.year + 1):
+        try:
+            candidates.append(date(year, month, day))
+        except ValueError:  # Feb 29 in a non-leap year
+            continue
+    if not candidates:
+        return None
+    return min(candidates, key=lambda d: abs(d - anchor)).isoformat()
+
+
 def prepare_record(record: object) -> dict:
     """Validate and parse one incoming result.
 
@@ -106,6 +122,8 @@ def prepare_record(record: object) -> dict:
         raise GameParseError("played_at must be an ISO 8601 string")
 
     parsed = parse(game, source, record.get("raw"))
+    if parsed.get("month_day") and supplied_date:
+        parsed["puzzle_date"] = _nearest_month_day(supplied_date, *parsed["month_day"])
     puzzle_date = parsed["puzzle_date"] or supplied_date
     if puzzle_date is None:
         raise GameParseError(f"puzzle_date is required for {game}")

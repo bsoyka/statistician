@@ -23,8 +23,11 @@ Ported from the vault prototype (``_Meta/Scripts/games.py``). Stdlib only.
 
 import re
 from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
 
-PARSER_VERSION = 2  # 2: Perceptle category emoji
+PARSER_VERSION = 3
+# 2: Perceptle category emoji.
+# 3: official tier names (Krillion, Pour, Chainle, Perceptle), Poople par.
 
 GAMES = (
     "wordle",
@@ -37,12 +40,20 @@ GAMES = (
     "chainle",
     "pour",
     "truth_sweeper",
-    "size_it_up",
     "poople",
-    "plain",
+    "freehand",
+    "vocalstim",
+    "hueman",
+    "tempotuner",
+    "dialed_time",
+    "dialed_sound",
 )
 
 CROSSWORDS = ("crossword_mini", "crossword_midi", "crossword_daily")
+
+# Games that can be won or lost. The rest are scored without a pass/fail, so
+# win rates and win streaks would just repeat play counts; stats skip them.
+WIN_LOSS_GAMES = ("wordle", "connections", "truth_sweeper", *CROSSWORDS)
 
 # Higher is richer. The best source a result has is the one it's parsed from.
 SOURCE_RANK = {"nyt_state": 4, "krillion_local": 3, "share_text": 2, "backfill": 1}
@@ -77,29 +88,62 @@ PUZZLE_ONE = {
     "krillion": date(2026, 7, 16),
     "truth_sweeper": date(2026, 10, 7),
     "poople": date(2025, 8, 15),
+    # Each checked against two logged puzzles.
+    "chainle": date(2026, 8, 20),  # #72 = 2026-10-30, #122 = 2026-12-19
+    "pour": date(2026, 10, 1),  # #72 = 2026-12-11, #80 = 2026-12-19
+    "perceptle": date(2026, 7, 18),  # #147 = 2026-12-11, #155 = 2026-12-19
 }
 
+# Krillion's own tier names, by how rare an answer is.
 KRILLION_TIERS = {
-    "🌟": ("star", 100),
-    "🏮": ("lantern", 85),
-    "🦑": ("squid", 60),
-    "🐟": ("fish", 30),
-    "🤡": ("clown", 15),
-    "🫧": ("bubble", 10),
+    "🌟": ("one_in_a_krillion", 100),
+    "🏮": ("deep_cut", 85),
+    "🦑": ("rare", 60),
+    "🐟": ("schooler", 30),
+    "🤡": ("too_clever", 15),
+    "🫧": ("plankton", 10),
     "⬛": ("miss", 0),
 }
 _KRILLION_BY_NAME = {name: (name, points) for name, points in KRILLION_TIERS.values()}
+
+# Pour's verdict bands, per pour (out of 100). 🟩 for "sharp eye" is inferred:
+# it hasn't shown up in a share yet.
+POUR_TIERS = {
+    "⭐": "perfect",  # 98+
+    "🟩": "sharp_eye",  # 90+
+    "🟨": "nice",  # 80+
+    "🟧": "not_bad",  # 60+
+    "🟥": "rough",  # 35+
+    "⬛": "way_off",  # under 35
+}
+
+# Chainle colors each round (up to 1,000 points) from weak to strong. Seen so
+# far: 🟥 111-246, 🟨 641-881; exact cutoffs aren't published.
+CHAINLE_TIERS = {"🟥": "red", "🟧": "orange", "🟨": "yellow", "🟩": "green"}
+# Rounds 1-3 link two words, round 4 links three, round 5 is a near-synonym.
+CHAINLE_ROUNDS = ("pair_1", "pair_2", "pair_3", "triple", "synonym")
+
+# Perceptle's five tests, always in this order.
+PERCEPTLE_TESTS = {"🔢": "count", "🎯": "track", "📐": "angle", "🥁": "tempo", "✂️": "split"}
+
+FREEHAND_ROUNDS = ("counted", "halved", "mixed", "dropped", "timed")
 _KRILLION_RE = re.compile("|".join(KRILLION_TIERS))
 
 CONNECTIONS_COLORS = ("yellow", "green", "blue", "purple")  # NYT levels 0-3
 _CONNECTIONS_EMOJI = {"🟨": "yellow", "🟩": "green", "🟦": "blue", "🟪": "purple"}
 
 _SQUARE = re.compile(r"[🟥🟧🟨🟩🟦🟪🟫⬛⬜⭐]")
+_MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 _WORDLE_EMOJI = {"⬛": "absent", "⬜": "absent", "🟨": "present", "🟩": "correct"}
 
 
 class GameParseError(ValueError):
     """The raw payload isn't a result this parser understands."""
+
+
+# What a malformed payload raises from inside a parser (decimal's
+# InvalidOperation is an ArithmeticError).
+_MALFORMED = (AttributeError, ArithmeticError, IndexError, KeyError, TypeError, ValueError)
 
 
 def parse(game: str, source: str, raw) -> dict:
@@ -127,7 +171,7 @@ def parse(game: str, source: str, raw) -> dict:
             parsed = _SHARE_PARSERS[game](raw.strip())
     except GameParseError:
         raise
-    except (AttributeError, IndexError, KeyError, TypeError, ValueError) as error:
+    except _MALFORMED as error:
         # Malformed payloads (a number where a word belongs, and so on) are
         # the caller's problem to fix, not a crash.
         raise GameParseError(f"malformed {source} for {game}: {error}") from error
@@ -143,7 +187,7 @@ def detect_game(text: str) -> str | None:
     for game, parser in _SHARE_PARSERS.items():
         try:
             parser(text.strip())
-        except GameParseError:
+        except (GameParseError, *_MALFORMED):
             continue
         return game
     return None
@@ -281,12 +325,14 @@ def _chainle(text: str) -> dict:
     percentile = re.search(r"Beat (\d+)% of players", text)
     rows = _square_rows(text, 5)
     total = _num(m[2])
+    squares = rows[0] if rows else ""
     return {
         "puzzle": str(_num(m[1])),
         "solved": True,
         "total": total,
         "percentile": int(percentile[1]) if percentile else None,
-        "squares": rows[0] if rows else "",
+        "squares": squares,
+        "tiers": [CHAINLE_TIERS.get(square) for square in squares],
         "headline": total,
         "score": total,
     }
@@ -294,7 +340,7 @@ def _chainle(text: str) -> dict:
 
 def _perceptle(text: str) -> dict:
     m = _require(
-        re.search(r"Perceptle #([\d,]+)\D*?- ([A-F][+-]?) \((\d+)\)", text), "Perceptle"
+        re.search(r"Perceptle #([\d,]+)\D*?- ([SA-F][+-]?) \((\d+)\)", text), "Perceptle"
     )
     lines = text.splitlines()
     # The second line is one emoji and number per category, e.g. "🔢 87  🎯 84".
@@ -306,6 +352,9 @@ def _perceptle(text: str) -> dict:
         "grade": m[2],
         "categories": [emoji for emoji, _ in pairs],
         "category_scores": [int(value) for _, value in pairs],
+        "tests": {
+            PERCEPTLE_TESTS.get(emoji, emoji): int(value) for emoji, value in pairs
+        },
         "headline": f"{m[2]} ({score})",
         "score": score,
     }
@@ -315,11 +364,13 @@ def _pour(text: str) -> dict:
     m = _require(re.search(r"Pour #([\d,]+) · ([\d,]+)/500", text), "Pour")
     rows = _square_rows(text, 5)
     total = _num(m[2])
+    squares = rows[0] if rows else ""
     return {
         "puzzle": str(_num(m[1])),
         "solved": True,
         "total": total,
-        "squares": rows[0] if rows else "",
+        "squares": squares,
+        "tiers": [POUR_TIERS.get(square) for square in squares],
         "headline": total,
         "score": total,
     }
@@ -330,6 +381,9 @@ def _truth_sweeper(text: str) -> dict:
         re.search(r"Truth Sweeper #([\d,]+) · ([^·]+?) · ([^·]+?) · (\d+):(\d\d)", text),
         "Truth Sweeper",
     )
+    # Hearts are lives left (three strikes and the case goes unsolved). The
+    # game ranks by time, which is kept too, but score is lives so a clean
+    # solve beats a fast, sloppy one.
     hearts = m[3].count("❤")
     status = m[2].strip().lower()
     solved = re.search(r"\bsolved\b", status) is not None and "unsolved" not in status
@@ -343,46 +397,129 @@ def _truth_sweeper(text: str) -> dict:
     }
 
 
-def _size_it_up(text: str) -> dict:
-    _require(text.startswith("Size It Up"), "Size It Up")
-    puzzle = _require(re.search(r"#([\d,]+)", text), "Size It Up")
-    score = _require(re.search(r"Score: ([\d,]+)/500", text), "Size It Up")
-    total = _num(score[1])
-    return {
-        "puzzle": str(_num(puzzle[1])),
-        "solved": True,
-        "total": total,
-        "round_scores": [int(x) for x in re.findall(r"[🟥⬜]{5} (\d+)", text)],
-        "headline": total,
-        "score": total,
-    }
-
-
 def _poople(text: str) -> dict:
-    m = _require(re.search(r"Poople #([\d,]+) (\d+)/5", text), "Poople")
-    guesses = int(m[2])
-    solved = guesses <= 5  # 6/5 is how Poople shares a loss
-    return {
-        "puzzle": str(_num(m[1])),
-        "solved": solved,
-        "guesses": guesses if solved else None,
-        "headline": guesses if solved else "X",
-        "score": 6 - guesses if solved else 0,
-    }
-
-
-def _plain(text: str) -> dict:
-    m = _require(re.search(r"Plain #([\d,]+) \S+ ([\d,]+) m", text), "Plain")
-    rows = _square_rows(text, 7)
-    meters = _num(m[2])
+    """A word ladder to POOP. "6/5" is 6 steps against a par (shortest
+    route) of 5. There's no way to lose, only to take extra steps."""
+    m = _require(re.search(r"Poople #([\d,]+) (\d+)/(\d+)", text), "Poople")
+    steps, par = int(m[2]), int(m[3])
     return {
         "puzzle": str(_num(m[1])),
         "solved": True,
-        "meters": meters,
-        "squares": rows[0] if rows else "",
-        "headline": f"{meters:,} m",
-        "score": -meters,
+        "steps": steps,
+        "par": par,
+        "over_par": steps - par,
+        "headline": f"{steps}/{par}",
+        "score": par - steps,
     }
+
+
+def _freehand(text: str) -> dict:
+    """The daily summary. A single round's share is rejected, so it can't
+    stand in for the day: log the summary instead."""
+    m = _require(re.search(r"freehand\.fun No\.([\d,]+)", text), "freehand")
+    total = _require(re.search(r"([\d,]+)/150", text), "freehand")
+    rounds = {
+        name: int(score)
+        for score, name in re.findall(r"(\d+) (" + "|".join(FREEHAND_ROUNDS) + r")\b", text)
+    }
+    top = re.search(r"Top (\d+)%", text)
+    warnings = []
+    if sum(rounds.values()) != _num(total[1]):
+        warnings.append(f"rounds sum to {sum(rounds.values())} vs total {total[1]}")
+    return {
+        "puzzle": str(_num(m[1])),
+        "solved": True,
+        "total": _num(total[1]),
+        "round_scores": rounds,
+        "top_pct": int(top[1]) if top else None,
+        "headline": f"{_num(total[1])}/150",
+        "score": _num(total[1]),
+        "warnings": warnings,
+    }
+
+
+def _vocalstim(text: str) -> dict:
+    m = _require(re.search(r"vocalstim #([\d,]+)", text), "vocalstim")
+    points = _require(re.search(r"([\d,]+) pts", text), "vocalstim")
+    better = re.search(r"better than (\d+)%", text)
+    # One line per song: a square, the era and genre, and how far off the cue was.
+    rounds = [
+        {"square": square, "song": song.strip(), "offset_s": float(secs) * (1 if way == "late" else -1)}
+        for square, song, secs, way in re.findall(
+            r"^(\S+) (.+?) · (\d+(?:\.\d+)?)s (late|early)$", text, re.MULTILINE
+        )
+    ]
+    cues = len(re.findall(r"s (?:late|early)$", text, re.MULTILINE))
+    return {
+        "puzzle": str(_num(m[1])),
+        "solved": True,
+        "total": _num(points[1]),
+        "percentile": int(better[1]) if better else None,
+        "rounds": rounds,
+        "warnings": [f"{cues - len(rounds)} song line(s) not understood"] if cues != len(rounds) else [],
+        "headline": f"{_num(points[1]):,} pts",
+        "score": _num(points[1]),
+    }
+
+
+def _hueman(text: str) -> dict:
+    m = _require(re.search(r"HUEMAN #([\d,]+)", text), "HUEMAN")
+    level = _require(re.search(r"Level (\d+) of (\d+) · (\d+):(\d\d)", text), "HUEMAN")
+    top = re.search(r"Top (\d+)%", text)
+    lost = re.search(r"lives lost at levels? ([\d, and]+)", text)
+    return {
+        "puzzle": str(_num(m[1])),
+        "solved": True,
+        "level": int(level[1]),
+        "levels": int(level[2]),
+        "seconds": int(level[3]) * 60 + int(level[4]),
+        "top_pct": int(top[1]) if top else None,
+        "lives_lost_at": [int(n) for n in re.findall(r"\d+", lost[1])] if lost else [],
+        "headline": f"level {level[1]}",
+        "score": int(level[1]),
+    }
+
+
+def _tempotuner(text: str) -> dict:
+    """TempoTuner only shares an image, so this reads the typed-up summary
+    logged from it: number, song, your BPM vs. actual, and score."""
+    m = _require(re.search(r"TempoTuner Daily #([\d,]+)", text), "TempoTuner")
+    bpm = _require(re.search(r"(\d+) you · (\d+) actual BPM", text), "TempoTuner")
+    score = _require(re.search(r"(\d+)/100", text), "TempoTuner")
+    lines = text.splitlines()
+    return {
+        "puzzle": str(_num(m[1])),
+        "solved": True,
+        "song": lines[1].strip() if len(lines) > 1 else None,
+        "your_bpm": int(bpm[1]),
+        "actual_bpm": int(bpm[2]),
+        "bpm_error": int(bpm[1]) - int(bpm[2]),
+        "headline": f"{score[1]}/100",
+        "score": int(score[1]),
+    }
+
+
+def _dialed(kind: str):
+    def parser(text: str) -> dict:
+        m = _require(re.search(rf"{kind} Daily — ([A-Z][a-z]{{2}}) (\d{{1,2}})\b", text), f"dialed {kind}")
+        _require(m[1].lower() in _MONTHS, f"dialed {kind}")
+        score = _require(re.search(r"(?<![\d.])(\d+(?:\.\d+)?)/50 ?(\S*)", text), f"dialed {kind}")
+        month, day = _MONTHS.index(m[1].lower()) + 1, int(m[2])
+        _require(1 <= day <= 31, f"dialed {kind}")
+        total = Decimal(score[1])
+        return {
+            # No puzzle number and no year: prepare_record() takes the year
+            # from the supplied date, so a late log still lands on the share's day.
+            "puzzle": f"{month:02d}-{day:02d}",
+            "month_day": [month, day],
+            "solved": True,
+            "total": total,
+            "squares": "".join(_SQUARE.findall(score[2])),
+            "headline": f"{score[1]}/50",
+            "score": total,
+        }
+
+    return parser
 
 
 # Order matters for detect_game(): the first parser that accepts text wins.
@@ -394,9 +531,13 @@ _SHARE_PARSERS = {
     "perceptle": _perceptle,
     "pour": _pour,
     "truth_sweeper": _truth_sweeper,
-    "size_it_up": _size_it_up,
     "poople": _poople,
-    "plain": _plain,
+    "freehand": _freehand,
+    "vocalstim": _vocalstim,
+    "hueman": _hueman,
+    "tempotuner": _tempotuner,
+    "dialed_time": _dialed("Time"),
+    "dialed_sound": _dialed("Sound"),
 }
 
 
@@ -490,8 +631,10 @@ def _connections_state(game_data: dict, print_date: str) -> dict:
 
 
 def _crossword_state(game_data: dict, nyt_id: str) -> dict:
+    # NYT keeps firstSolve at 0 until the puzzle is solved, so only a
+    # positive time means solved.
     seconds = game_data.get("firstSolve")
-    solved = seconds is not None
+    solved = bool(seconds) and seconds > 0
     used_aid = bool(game_data.get("firstSolveUsedAid"))
     revealed = bool(game_data.get("firstSolveRevealedOrReset"))
     completion = game_data.get("completionFraction") or 0
@@ -532,8 +675,9 @@ def _krillion_local(entry: dict) -> dict:
         if not isinstance(round_, dict):
             raise GameParseError("each Krillion round must be an object")
         tier = round_.get("tier")
+        # Accept the emoji or the tier's name ("Deep Cut", "deep_cut").
         name, points = KRILLION_TIERS.get(tier) or _KRILLION_BY_NAME.get(
-            str(tier).lower(), (None, None)
+            str(tier).strip().lower().replace(" ", "_").replace("-", "_"), (None, None)
         )
         score = round_.get("score", points)
         if name is None or score is None:

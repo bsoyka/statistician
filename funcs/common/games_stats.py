@@ -13,7 +13,17 @@ from decimal import ROUND_HALF_UP, Decimal
 from itertools import combinations
 from zoneinfo import ZoneInfo
 
-from common.games_parse import CONNECTIONS_COLORS, CROSSWORDS, KRILLION_TIERS
+from common.games_parse import (
+    CHAINLE_ROUNDS,
+    CHAINLE_TIERS,
+    CONNECTIONS_COLORS,
+    CROSSWORDS,
+    FREEHAND_ROUNDS,
+    KRILLION_TIERS,
+    PERCEPTLE_TESTS,
+    POUR_TIERS,
+    WIN_LOSS_GAMES,
+)
 
 # For timestamps with no offset of their own (NYT's are UTC), when working
 # out time of day.
@@ -34,11 +44,20 @@ def compute_game_stats(game: str, results: list[dict], today: date | None = None
     today = today or local_today()
     stats = {
         "played_total": len(results),
-        "solved_total": sum(1 for r in results if _p(r)["solved"]),
-        "win_rate_pct": _pct(sum(1 for r in results if _p(r)["solved"]), len(results)),
         **_streaks([r["puzzle_date"] for r in results], today, "streak"),
-        **_win_streaks(game, results, today),
     }
+    # Only games you can lose have a win rate worth reporting. As NYT does,
+    # a Wordle or Connections left unfinished counts as neither a win nor a
+    # loss (an unsolved crossword stays in: it's started but not solved).
+    if game in WIN_LOSS_GAMES:
+        finished = [
+            r for r in results if game in CROSSWORDS or _p(r).get("complete", True)
+        ]
+        solved = sum(1 for r in finished if _p(r)["solved"])
+        stats["solved_total"] = solved
+        stats["win_rate_pct"] = _pct(solved, len(finished))
+        stats["unfinished_total"] = len(results) - len(finished)
+        stats.update(_win_streaks(game, results, today))
 
     scores = [_p(r)["score"] for r in results if _p(r)["score"] is not None]
     if scores:
@@ -179,10 +198,7 @@ def _connections(results: list[dict]) -> dict:
 
 def _krillion(results: list[dict]) -> dict:
     parsed = [_p(r) for r in results]
-    stats = {}
-    tiers = Counter(tier for p in parsed for tier in p.get("tiers", []))
-    for name, _ in KRILLION_TIERS.values():
-        stats[f"tier_{name}_total"] = tiers[name]
+    stats = _tier_totals(results, [name for name, _ in KRILLION_TIERS.values()])
 
     full = [p["round_scores"] for p in parsed if len(p.get("round_scores", [])) == 7]
     for position in range(7):
@@ -192,19 +208,71 @@ def _krillion(results: list[dict]) -> dict:
 
 def _perceptle(results: list[dict]) -> dict:
     stats = {}
-    by_category: dict[str, list[int]] = {}
-    for result in results:
-        p = _p(result)
-        for emoji, score in zip(p.get("categories", []), p.get("category_scores", [])):
-            by_category.setdefault(emoji, []).append(score)
-
-    for index, (emoji, scores) in enumerate(by_category.items(), start=1):
-        stats[f"category_{index}_emoji"] = emoji
-        stats[f"category_{index}_avg"] = _avg(scores)
+    for test in PERCEPTLE_TESTS.values():
+        scores = [_p(r)["tests"][test] for r in results if test in _p(r).get("tests", {})]
+        stats[f"avg_{test}"] = _avg(scores)
+    averages = {test: stats[f"avg_{test}"] for test in PERCEPTLE_TESTS.values() if stats[f"avg_{test}"] is not None}
+    if averages:
+        stats["best_test"] = max(averages, key=averages.get)
+        stats["worst_test"] = min(averages, key=averages.get)
 
     grades = Counter(_p(r)["grade"] for r in results)
     stats["most_common_grade"] = grades.most_common(1)[0][0]
     return stats
+
+
+def _tier_totals(results: list[dict], names) -> dict:
+    tiers = Counter(tier for r in results for tier in _p(r).get("tiers", []))
+    return {f"tier_{name}_total": tiers[name] for name in names}
+
+
+def _pour(results: list[dict]) -> dict:
+    return _tier_totals(results, POUR_TIERS.values())
+
+
+def _chainle(results: list[dict]) -> dict:
+    stats = _tier_totals(results, CHAINLE_TIERS.values())
+    # Which kind of round goes best, by its color rank (red 1 to green 4).
+    rank = {name: index for index, name in enumerate(CHAINLE_TIERS.values(), start=1)}
+    for position, name in enumerate(CHAINLE_ROUNDS):
+        stats[f"avg_tier_rank_{name}"] = _avg(
+            [
+                rank[tiers[position]]
+                for r in results
+                if len(tiers := _p(r).get("tiers", [])) == 5 and tiers[position] in rank
+            ]
+        )
+    stats["avg_percentile"] = _avg([_p(r)["percentile"] for r in results if _p(r).get("percentile") is not None])
+    return stats
+
+
+def _poople(results: list[dict]) -> dict:
+    parsed = [_p(r) for r in results if "over_par" in _p(r)]
+    return {
+        "avg_over_par": _avg([p["over_par"] for p in parsed]),
+        "at_par_total": sum(1 for p in parsed if p["over_par"] == 0),
+        "at_par_pct": _pct(sum(1 for p in parsed if p["over_par"] == 0), len(parsed)),
+    }
+
+
+def _freehand(results: list[dict]) -> dict:
+    return {
+        f"avg_{name}": _avg([_p(r)["round_scores"][name] for r in results if name in _p(r).get("round_scores", {})])
+        for name in FREEHAND_ROUNDS
+    }
+
+
+def _vocalstim(results: list[dict]) -> dict:
+    offsets = [abs(round_["offset_s"]) for r in results for round_ in _p(r).get("rounds", [])]
+    return {"avg_cue_offset_s": _avg(offsets, places=2)}
+
+
+def _hueman(results: list[dict]) -> dict:
+    return {"best_level": max(_p(r)["level"] for r in results)}
+
+
+def _tempotuner(results: list[dict]) -> dict:
+    return {"avg_bpm_error": _avg([abs(_p(r)["bpm_error"]) for r in results])}
 
 
 def _crossword(results: list[dict]) -> dict:
@@ -229,6 +297,13 @@ _GAME_STATS = {
     "connections": _connections,
     "krillion": _krillion,
     "perceptle": _perceptle,
+    "pour": _pour,
+    "chainle": _chainle,
+    "poople": _poople,
+    "freehand": _freehand,
+    "vocalstim": _vocalstim,
+    "hueman": _hueman,
+    "tempotuner": _tempotuner,
 }
 
 

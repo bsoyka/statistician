@@ -15,13 +15,13 @@ from common.games_parse import (
 EXPECTED_LOG = [
     ("connections", "1235", {"solved": True, "mistakes": 0, "order": ["yellow", "green", "blue", "purple"]}),
     ("wordle", "1957", {"solved": True, "guesses": 6, "hard_mode": True}),
-    ("krillion", "105", {"total": 410, "tiers": ["fish", "lantern", "fish", "squid", "squid", "lantern", "squid"]}),
+    ("krillion", "105", {"total": 410, "tiers": ["schooler", "deep_cut", "schooler", "rare", "rare", "deep_cut", "rare"]}),
     ("connections", "1236", {"mistakes": 0, "reverse_rainbow": True, "purple_first": True}),
     ("krillion", "106", {"total": 240, "round_scores": [30, 60, 30, 30, 30, 0, 60]}),
     ("connections", "1237", {"solved": True, "mistakes": 1, "order": ["yellow", "green", "purple", "blue"]}),
     ("wordle", "1959", {"guesses": 4, "hard_mode": True}),
     ("krillion", "107", {"total": 305}),
-    ("chainle", "72", {"total": 3070, "percentile": 41, "squares": "🟧🟨🟨🟧🟨"}),
+    ("chainle", "72", {"total": 3070, "percentile": 41, "squares": "🟧🟨🟨🟧🟨", "tiers": ["orange", "yellow", "yellow", "orange", "yellow"]}),
     ("krillion", "108", {"total": 160}),
     ("connections", "1241", {"mistakes": 0, "purple_first": False}),
     ("krillion", "111", {"total": 410}),
@@ -29,17 +29,30 @@ EXPECTED_LOG = [
     ("krillion", "112", {"total": 240}),
     ("krillion", "116", {"total": 365}),
     ("connections", "1248", {"solved": False, "mistakes": 4, "order": ["green", "yellow"], "headline": "lost", "score": -1}),
-    ("perceptle", "147", {"grade": "B", "score": 81, "categories": ["🔢", "🎯", "📐", "🥁", "✂️"], "category_scores": [87, 84, 98, 48, 88]}),
-    ("pour", "72", {"total": 353, "squares": "⭐⭐⬛🟥🟧"}),
+    ("perceptle", "147", {"grade": "B", "score": 81, "categories": ["🔢", "🎯", "📐", "🥁", "✂️"], "category_scores": [87, 84, 98, 48, 88], "tests": {"count": 87, "track": 84, "angle": 98, "tempo": 48, "split": 88}}),
+    ("pour", "72", {"total": 353, "squares": "⭐⭐⬛🟥🟧", "tiers": ["perfect", "perfect", "way_off", "rough", "not_bad"]}),
     ("truth_sweeper", "66", {"solved": True, "hearts": 2, "seconds": 352}),
-    ("size_it_up", "124", {"total": 220, "round_scores": [0, 39, 96, 1, 84]}),
-    ("poople", "484", {"solved": True, "guesses": 5, "score": 1}),
-    ("plain", "55", {"meters": 1017, "headline": "1,017 m", "score": -1017}),
+    ("poople", "484", {"solved": True, "steps": 5, "par": 5, "over_par": 0, "score": 0}),
     ("krillion", "149", {"total": 385}),
-    ("poople", "490", {"solved": False, "guesses": None, "headline": "X"}),
+    ("poople", "490", {"solved": True, "steps": 6, "par": 5, "over_par": 1, "headline": "6/5", "score": -1}),
     ("krillion", "155", {"total": 275}),
     ("krillion", "157", {"total": 300}),
     ("truth_sweeper", "74", {"hearts": 3, "seconds": 221, "headline": "3❤ 3:41"}),
+    ("wordle", "2009", {"guesses": 4, "hard_mode": True}),
+    ("connections", "1287", {"mistakes": 1, "order": ["green", "yellow", "purple", "blue"]}),
+    ("perceptle", "155", {"grade": "C", "score": 62, "tests": {"count": 81, "track": 35, "angle": 75, "tempo": 21, "split": 99}}),
+    ("vocalstim", "86", {"total": 2367, "percentile": 60, "rounds": [
+        {"square": "🟨", "song": "’79 dance", "offset_s": 0.49},
+        {"square": "🟩", "song": "’92 R&B", "offset_s": 0.3},
+        {"square": "🟨", "song": "’00 alternative", "offset_s": 0.5},
+    ]}),
+    ("freehand", "353", {"total": 110, "top_pct": 22, "round_scores": {"counted": 20, "halved": 15, "mixed": 23, "dropped": 23, "timed": 29}}),
+    ("hueman", "193", {"level": 15, "levels": 60, "seconds": 33, "top_pct": 6, "lives_lost_at": [12, 13, 16]}),
+    ("tempotuner", "151", {"your_bpm": 143, "actual_bpm": 142, "bpm_error": 1, "score": 98}),
+    ("dialed_time", "12-19", {"headline": "47.96/50", "squares": "🟨🟩🟩🟩🟩"}),
+    ("dialed_sound", "12-19", {"headline": "44.89/50", "squares": "🟨🟨🟩🟨🟩"}),
+    ("chainle", "122", {"total": 2671, "percentile": 20, "tiers": ["red", "yellow", "red", "yellow", "yellow"]}),
+    ("pour", "80", {"total": 359, "tiers": ["perfect", "nice", "rough", "rough", "nice"]}),
 ]
 
 
@@ -121,7 +134,8 @@ def test_every_game_has_sources():
 def test_date_for_puzzle():
     assert date_for_puzzle("wordle", "1") == "2021-06-20"
     assert date_for_puzzle("connections", "1") == "2023-06-12"
-    assert date_for_puzzle("pour", "72") is None
+    assert date_for_puzzle("pour", "72") == "2026-12-11"
+    assert date_for_puzzle("hueman", "193") is None
 
 
 # --- NYT state --------------------------------------------------------------
@@ -234,12 +248,12 @@ KRILLION_LOCAL = {
     "total": 300,
     "rounds": [
         {"prompt": "p1", "answer": "a1", "tier": "🐟", "score": 30},
-        {"prompt": "p2", "answer": "a2", "tier": "squid", "score": 60},
-        {"prompt": "p3", "answer": "a3", "tier": "squid", "score": 60},
-        {"prompt": "p4", "answer": "a4", "tier": "squid"},
-        {"prompt": "p5", "answer": "a5", "tier": "fish", "score": 30},
-        {"prompt": "p6", "answer": "a6", "tier": "fish", "score": 30},
-        {"prompt": "p7", "answer": "a7", "tier": "fish", "score": 30},
+        {"prompt": "p2", "answer": "a2", "tier": "rare", "score": 60},
+        {"prompt": "p3", "answer": "a3", "tier": "rare", "score": 60},
+        {"prompt": "p4", "answer": "a4", "tier": "rare"},
+        {"prompt": "p5", "answer": "a5", "tier": "schooler", "score": 30},
+        {"prompt": "p6", "answer": "a6", "tier": "schooler", "score": 30},
+        {"prompt": "p7", "answer": "a7", "tier": "schooler", "score": 30},
     ],
 }
 
@@ -298,3 +312,48 @@ def test_krillion_local_date_comes_from_the_number():
     parsed = parse("krillion", "krillion_local", {**KRILLION_LOCAL, "date": "2026-12-20"})
     assert parsed["puzzle_date"] == "2026-12-19"
     assert any("2026-12-20" in w for w in parsed["warnings"])
+
+
+def test_dropped_games_and_single_freehand_rounds_arent_parsed():
+    assert detect_game("Size It Up #124\nScore: 220/500") is None
+    assert detect_game("Plain #55 ✈️ 1,017 m\n🟥🟧🟥🟧🟥🟥🟥") is None
+    # One round's share can't stand in for the day's summary.
+    assert detect_game("timed No.353 · Classic\n🎯🎯🟢\n29/30\nhttps://freehand.fun/timed") is None
+
+
+def test_krillion_local_takes_official_tier_names():
+    rounds = [{"prompt": f"p{i}", "answer": "a", "tier": "Deep Cut"} for i in range(7)]
+    parsed = parse("krillion", "krillion_local", {"puzzle": 157, "rounds": rounds})
+    assert parsed["tiers"] == ["deep_cut"] * 7
+    assert parsed["total"] == 595
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Time Daily — Dex 19\n47.96/50 🟨🟩🟩🟩🟩",
+        "Time Daily — Dec 19\n47..96/50 🟨🟩🟩🟩🟩",
+        "Sound Daily — Dec 45\n44.89/50",
+    ],
+)
+def test_malformed_new_game_shares_are_parse_errors_not_crashes(text):
+    game = detect_game(text)
+    if game is not None:
+        with pytest.raises(GameParseError):
+            parse(game, "share_text", text)
+    with pytest.raises(GameParseError):
+        parse("dialed_time" if "Time" in text else "dialed_sound" if "Sound" in text else "vocalstim", "share_text", text)
+
+
+def test_a_garbled_vocalstim_song_line_is_a_warning():
+    parsed = parse("vocalstim", "share_text", "vocalstim #86 · cue the vocals\n🟨 ’79 dance · 0..49s late\n🎤 2,367 pts")
+    assert parsed["rounds"] == []
+    assert parsed["warnings"] == ["1 song line(s) not understood"]
+
+
+def test_a_crossword_with_first_solve_zero_is_unsolved(nyt_states):
+    state = nyt_states["mini_2026_12_09_unfinished"]
+    zeroed = {**state, "game_data": {**state["game_data"], "firstSolve": 0}}
+    parsed = parse("crossword_mini", "nyt_state", zeroed)
+    assert parsed["solved"] is False
+    assert parsed["headline"] == "unsolved"

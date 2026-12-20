@@ -16,6 +16,8 @@ from common.games_table import (
 
 WORDLE_1959 = "Wordle 1,959 4/6*\n\n🟩🟩⬛⬛🟩\n🟩🟩⬛⬛🟩\n🟩🟩🟩⬛🟩\n🟩🟩🟩🟩🟩"
 POUR_72 = "Pour #72 · 353/500\n⭐⭐⬛🟥🟧\nhttps://mayhex.gg/pour/"
+# HUEMAN has no known puzzle-one date, so its results need one supplied.
+HUEMAN_193 = "HUEMAN #193 🎨\nLevel 15 of 60 · 0:33 · Top 6%"
 
 
 def share(game, raw, **extra):
@@ -113,8 +115,8 @@ def test_players_get_separate_results():
 def test_puzzle_date_rules():
     # Required when the puzzle number doesn't say.
     with pytest.raises(GameParseError):
-        share("pour", POUR_72)
-    assert share("pour", POUR_72, puzzle_date="2026-12-11")["puzzle_date"] == "2026-12-11"
+        share("hueman", HUEMAN_193)
+    assert share("hueman", HUEMAN_193, puzzle_date="2026-12-19")["puzzle_date"] == "2026-12-19"
 
     # The number wins over a supplied date, with a warning.
     late = share("wordle", WORDLE_1959, puzzle_date="2026-11-01")
@@ -269,11 +271,11 @@ def test_a_concurrent_write_is_merged_not_overwritten(monkeypatch, nyt_states):
 
 
 def test_reparse_moves_a_result_whose_date_changed(monkeypatch):
-    """Pour gains a known epoch: the stored result moves from the logged date
-    to the date its number implies, merging with a copy already there."""
-    put_results_batch([share("pour", POUR_72, puzzle_date="2026-12-12")])
+    """HUEMAN gains a known epoch: the stored result moves from the logged
+    date to the date its number implies, merging with a copy already there."""
+    put_results_batch([share("hueman", HUEMAN_193, puzzle_date="2026-12-20")])
     games_table._TABLE.update_item(
-        Key={"pk": "ACTIVITY#GAME#pour", "sk": "DATE#2026-12-12#PLAYER#ben"},
+        Key={"pk": "ACTIVITY#GAME#hueman", "sk": "DATE#2026-12-20#PLAYER#ben"},
         UpdateExpression="SET parser_version = :v",
         ExpressionAttributeValues={":v": 0},
     )
@@ -281,17 +283,17 @@ def test_reparse_moves_a_result_whose_date_changed(monkeypatch):
     from common import games_parse
     from datetime import date
 
-    monkeypatch.setitem(games_parse.PUZZLE_ONE, "pour", date(2026, 10, 1))  # #72 = 2026-12-11
+    monkeypatch.setitem(games_parse.PUZZLE_ONE, "hueman", date(2026, 6, 10))  # #193 = 2026-12-19
     put_results_batch(
-        [prepare_record({"game": "pour", "source": "backfill", "raw": "Pour #72 · 353/500"})]
+        [prepare_record({"game": "hueman", "source": "backfill", "raw": "HUEMAN #193\nLevel 14 of 60 · 0:40"})]
     )
 
-    assert reparse_stale_results("pour") == 1
-    assert stored("pour", "2026-12-12") is None
-    moved = stored("pour", "2026-12-11")
+    assert reparse_stale_results("hueman") == 1
+    assert stored("hueman", "2026-12-20") is None
+    moved = stored("hueman", "2026-12-19")
     assert set(moved["sources"]) == {"share_text", "backfill"}
     assert moved["best_source"] == "share_text"
-    assert moved["parsed"]["squares"] == "⭐⭐⬛🟥🟧"
+    assert moved["parsed"]["level"] == 15
 
 
 def test_reversed_range_matches_nothing():
@@ -302,3 +304,13 @@ def test_reversed_range_matches_nothing():
 def test_snapshot_dates_are_validated():
     with pytest.raises(ValueError):
         put_snapshot("2026-02-30", {"x": 1})
+
+
+@pytest.mark.parametrize(
+    "logged,expected",
+    [("2026-12-20", "2026-12-19"), ("2026-12-19", "2026-12-19"), ("2027-01-02", "2026-12-19")],
+)
+def test_dialed_dates_come_from_the_share(logged, expected):
+    """A late log keeps the share's own day, across a new year too."""
+    record = share("dialed_time", "Time Daily — Dec 19\n47.96/50 🟨🟩🟩🟩🟩", puzzle_date=logged)
+    assert record["puzzle_date"] == expected
