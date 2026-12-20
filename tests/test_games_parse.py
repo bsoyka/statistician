@@ -242,18 +242,20 @@ def test_slim_source_drops_crossword_boards(nyt_states):
 
 # Synthetic: shaped after the issue's description of krillion:stats:v1, since
 # no real export was available yet. Replace with a real one when it is.
+# Shaped like a real krillion:stats:v1 history entry (Dec 20 export), with
+# placeholder prompts and a fake receipt.
 KRILLION_LOCAL = {
-    "puzzle": 157,
-    "date": "2026-12-19",
-    "total": 300,
-    "rounds": [
-        {"prompt": "p1", "answer": "a1", "tier": "🐟", "score": 30},
-        {"prompt": "p2", "answer": "a2", "tier": "rare", "score": 60},
-        {"prompt": "p3", "answer": "a3", "tier": "rare", "score": 60},
-        {"prompt": "p4", "answer": "a4", "tier": "rare"},
-        {"prompt": "p5", "answer": "a5", "tier": "schooler", "score": 30},
-        {"prompt": "p6", "answer": "a6", "tier": "schooler", "score": 30},
-        {"prompt": "p7", "answer": "a7", "tier": "schooler", "score": 30},
+    "runId": "00000000-0000-0000-0000-000000000000",
+    "dayNumber": 157,
+    "score": 300,
+    "tiers": ["schooler", "rare", "rare", "rare", "schooler", "schooler", "schooler"],
+    "results": [
+        {"promptId": f"p{i}", "promptText": f"p{i}", "rawAnswer": f"a{i}", "answer": f"a{i}",
+         "tier": tier, "score": score, "receipt": "fake.receipt.token"}
+        for i, (tier, score) in enumerate(
+            [("schooler", 30), ("rare", 60), ("rare", 60), ("rare", 60), ("schooler", 30), ("schooler", 30), ("schooler", 30)],
+            start=1,
+        )
     ],
 }
 
@@ -270,7 +272,7 @@ def test_krillion_local_matches_its_share_text(game_log):
 
 
 def test_krillion_local_rejects_unknown_tiers():
-    entry = {**KRILLION_LOCAL, "rounds": [{"tier": "shark"}]}
+    entry = {**KRILLION_LOCAL, "results": [{"tier": "shark"}]}
     with pytest.raises(GameParseError):
         parse("krillion", "krillion_local", entry)
 
@@ -299,7 +301,7 @@ def test_only_plain_iso_dates_count():
         ("wordle", "nyt_state", {"game": "wordleV2", "print_date": "2026-01-01", "game_data": {"boardState": [12345], "status": "WIN"}}),
         ("crossword_mini", "nyt_state", {"game": "crossword_mini", "print_date": "2026-01-01", "game_data": {"firstSolve": "fast"}}),
         ("connections", "nyt_state", {"game": "connections", "print_date": "2026-01-01", "game_data": {"guesses": [{"cards": "x"}]}}),
-        ("krillion", "krillion_local", {"puzzle": 1, "rounds": [{"tier": "🐟", "score": "lots"}]}),
+        ("krillion", "krillion_local", {"dayNumber": 1, "results": [{"tier": "schooler", "score": "lots"}]}),
         ("wordle", [], "Wordle 1 3/6"),
     ],
 )
@@ -322,10 +324,30 @@ def test_dropped_games_and_single_freehand_rounds_arent_parsed():
 
 
 def test_krillion_local_takes_official_tier_names():
-    rounds = [{"prompt": f"p{i}", "answer": "a", "tier": "Deep Cut"} for i in range(7)]
-    parsed = parse("krillion", "krillion_local", {"puzzle": 157, "rounds": rounds})
-    assert parsed["tiers"] == ["deep_cut"] * 7
-    assert parsed["total"] == 595
+    for spelling in ("deepcut", "Deep Cut", "deep_cut", "🏮"):
+        rounds = [{"promptText": f"p{i}", "answer": "a", "tier": spelling} for i in range(7)]
+        parsed = parse("krillion", "krillion_local", {"dayNumber": 157, "results": rounds})
+        assert parsed["tiers"] == ["deep_cut"] * 7, spelling
+        assert parsed["total"] == 595
+
+
+def test_krillion_export_splits_by_day_and_drops_receipts():
+    import json
+    from common.games_parse import krillion_entries
+
+    export = {"history": {"2026-12-19": KRILLION_LOCAL}, "gamesPlayed": 1}
+    for given in (export, json.dumps(export)):
+        (entry,) = krillion_entries(given)
+        assert entry["date"] == "2026-12-19"
+        assert parse("krillion", "krillion_local", entry)["warnings"] == []
+
+    stored = slim_source("krillion", "krillion_local", KRILLION_LOCAL)
+    assert "runId" not in stored
+    assert all("receipt" not in r for r in stored["results"])
+    assert stored["results"][0]["promptText"] == "p1"
+
+    with pytest.raises(GameParseError):
+        krillion_entries({"gamesPlayed": 0})
 
 
 @pytest.mark.parametrize(

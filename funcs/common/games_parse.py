@@ -21,6 +21,7 @@ Each parsed result carries a few shared fields, plus game-specific ones:
 Ported from the vault prototype (``_Meta/Scripts/games.py``). Stdlib only.
 """
 
+import json
 import re
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -110,7 +111,11 @@ KRILLION_TIERS = {
     "🫧": ("plankton", 10),
     "⬛": ("miss", 0),
 }
-_KRILLION_BY_NAME = {name: (name, points) for name, points in KRILLION_TIERS.values()}
+# Tier names with everything but letters dropped, as Krillion's export
+# writes them ("deepcut", "oneinakrillion").
+_KRILLION_BY_KEY = {
+    re.sub(r"[^a-z]", "", name): (name, points) for name, points in KRILLION_TIERS.values()
+}
 
 # Pour's verdict bands, per pour (out of 100). 🟩 for "sharp eye" is inferred:
 # it hasn't shown up in a share yet.
@@ -208,7 +213,8 @@ def date_for_puzzle(game: str, puzzle: str) -> str | None:
 
 def slim_source(game: str, source: str, raw):
     """The copy of `raw` worth storing: crossword boards are dropped, since
-    they're large and every stat uses only the timing and aid fields."""
+    they're large and every stat uses only the timing and aid fields, and
+    Krillion's per-round receipts and run id are dropped too."""
     if source == "nyt_state" and game in CROSSWORDS and isinstance(raw, dict):
         game_data = {
             key: value
@@ -216,6 +222,16 @@ def slim_source(game: str, source: str, raw):
             if key not in ("cells", "board")
         }
         return {**raw, "game_data": game_data}
+    if source == "krillion_local" and isinstance(raw, dict):
+        # Each round's receipt is a signed token carrying Krillion's player
+        # id, and runId identifies the device's run: neither is kept.
+        rounds = [
+            {key: value for key, value in round_.items() if key != "receipt"}
+            if isinstance(round_, dict)
+            else round_
+            for round_ in raw.get("results") or []
+        ]
+        return {**{k: v for k, v in raw.items() if k != "runId"}, "results": rounds}
     return raw
 
 
@@ -665,40 +681,47 @@ def _crossword_state(game: str, game_data: dict, nyt_id: str) -> dict:
 # --- Krillion localStorage --------------------------------------------------
 
 
-def _krillion_local(entry: dict) -> dict:
-    """One day's entry from Krillion's ``krillion:stats:v1`` localStorage.
+def krillion_entries(export) -> list[dict]:
+    """Split Krillion's ``krillion:stats:v1`` localStorage value into one
+    entry per day, each with its ``date``. Takes the parsed object or its
+    JSON text."""
+    if isinstance(export, str):
+        export = json.loads(export)
+    history = export.get("history") if isinstance(export, dict) else None
+    if not isinstance(history, dict):
+        raise GameParseError("a Krillion export needs a history object")
+    return [{**entry, "date": day} for day, entry in sorted(history.items())]
 
-    Provisional: krillion.com wasn't reachable when this was written, so the
-    shape follows the issue's description (prompt, answer, tier and score per
-    round) and accepts the likely key spellings. Check it against a real
-    export before backfilling.
-    """
-    puzzle = entry.get("puzzle") or entry.get("number") or entry.get("id")
-    rounds = entry.get("rounds")
+
+def _krillion_local(entry: dict) -> dict:
+    """One day's entry from Krillion's ``krillion:stats:v1`` localStorage:
+    ``dayNumber``, ``score``, and ``results`` with each round's prompt,
+    answer, tier and score (checked against a real export, 2026-12-20)."""
+    puzzle = entry.get("dayNumber")
+    rounds = entry.get("results")
     if puzzle is None or not isinstance(rounds, list) or not rounds:
-        raise GameParseError("krillion_local entry needs a puzzle number and rounds")
+        raise GameParseError("a Krillion entry needs dayNumber and results")
 
     tiers, scores, prompts, answers = [], [], [], []
     for round_ in rounds:
         if not isinstance(round_, dict):
             raise GameParseError("each Krillion round must be an object")
         tier = round_.get("tier")
-        # Accept the emoji or the tier's name ("Deep Cut", "deep_cut").
-        name, points = KRILLION_TIERS.get(tier) or _KRILLION_BY_NAME.get(
-            str(tier).strip().lower().replace(" ", "_").replace("-", "_"), (None, None)
+        # Krillion writes tiers squashed ("deepcut"), but take any spelling.
+        name, points = KRILLION_TIERS.get(tier) or _KRILLION_BY_KEY.get(
+            re.sub(r"[^a-z]", "", str(tier).lower()), (None, None)
         )
         score = round_.get("score", points)
         if name is None or score is None:
             raise GameParseError(f"unknown Krillion tier {tier!r}")
         tiers.append(name)
         scores.append(int(score))
-        prompts.append(round_.get("prompt"))
+        prompts.append(round_.get("promptText"))
         answers.append(round_.get("answer"))
 
-    total = int(entry.get("total", entry.get("score", sum(scores))))
     parsed = _krillion_summary(
-        puzzle=str(puzzle),
-        total=total,
+        puzzle=str(int(puzzle)),
+        total=int(entry.get("score", sum(scores))),
         tiers=tiers,
         round_scores=scores,
         prompts=prompts,

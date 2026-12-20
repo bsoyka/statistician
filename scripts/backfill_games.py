@@ -5,6 +5,9 @@ Inputs, any combination:
                  text is the source of truth, and games.json only knows the
                  games the prototype's parsers did)
   --vault PATH   the vault prototype's games.json (for its Backfill rows)
+  --krillion PATH
+                 Krillion's krillion:stats:v1 localStorage value, as JSON or
+                 as copied from Safari's console (a quoted string, "= $1")
   --nyt PATH     a JSON file of NYT state objects: {"states": [...]} or a list,
                  as returned by /svc/games/state/<game>/latests
   --snapshot PATH --snapshot-date YYYY-MM-DD
@@ -73,6 +76,19 @@ def log_records(path: Path) -> tuple[list[dict], list[tuple]]:
     return records, unknown
 
 
+def krillion_records(path: Path) -> list[dict]:
+    from common.games_parse import krillion_entries
+
+    text = re.sub(r"\s*=\s*\$\d+\s*$", "", path.read_text().strip())
+    value = json.loads(text)
+    if isinstance(value, str):  # the console shows the stored string, quoted
+        value = json.loads(value)
+    return [
+        {"game": "krillion", "source": "krillion_local", "raw": entry}
+        for entry in krillion_entries(value)
+    ]
+
+
 def vault_records(path: Path) -> list[dict]:
     plays = json.loads(path.read_text())["plays"]
     records = []
@@ -132,6 +148,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--log", type=Path)
     parser.add_argument("--vault", type=Path)
+    parser.add_argument("--krillion", type=Path)
     parser.add_argument("--nyt", type=Path)
     parser.add_argument("--snapshot", type=Path)
     parser.add_argument("--snapshot-date", type=iso_date)
@@ -157,6 +174,8 @@ def main() -> None:
         errors += unknown
     if args.vault:
         raw_records += vault_records(args.vault)
+    if args.krillion:
+        raw_records += krillion_records(args.krillion)
     if args.nyt:
         nyt, skipped = nyt_records(args.nyt)
         raw_records += nyt
