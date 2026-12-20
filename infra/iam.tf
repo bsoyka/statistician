@@ -191,3 +191,69 @@ resource "aws_iam_role_policy" "recompute_stats_dynamodb" {
     ]
   })
 }
+
+resource "aws_iam_role" "mcp_games_lambda" {
+  name = "${local.name_prefix}-mcp-games-lambda"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Action = "sts:AssumeRole"
+      Effect = "Allow"
+      Principal = {
+        Service = "lambda.amazonaws.com"
+      }
+    }]
+  })
+
+  tags = var.tags
+}
+
+resource "aws_iam_role_policy_attachment" "mcp_games_lambda_basic" {
+  role       = aws_iam_role.mcp_games_lambda.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+}
+
+resource "aws_iam_role_policy" "mcp_games" {
+  name = "${local.name_prefix}-mcp-games"
+  role = aws_iam_role.mcp_games_lambda.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "ReadWriteGameResults"
+        Effect = "Allow"
+        Action = [
+          "dynamodb:BatchWriteItem",
+          "dynamodb:GetItem",
+          "dynamodb:PutItem",
+          "dynamodb:Query"
+        ]
+        Resource = aws_dynamodb_table.activity_records.arn
+      },
+      {
+        # The recompute tool writes Ben's private games.* stats.
+        Sid    = "WriteGameStats"
+        Effect = "Allow"
+        Action = [
+          "dynamodb:GetItem",
+          "dynamodb:PutItem"
+        ]
+        Resource = aws_dynamodb_table.singleton_stats.arn
+      },
+      {
+        Sid      = "ReadPathSecret"
+        Effect   = "Allow"
+        Action   = ["ssm:GetParameter"]
+        Resource = aws_ssm_parameter.mcp_path_secret.arn
+      },
+      {
+        Sid      = "DecryptPathSecret"
+        Effect   = "Allow"
+        Action   = ["kms:Decrypt"]
+        Resource = data.aws_kms_alias.ssm.target_key_arn
+      }
+    ]
+  })
+}

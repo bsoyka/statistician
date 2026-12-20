@@ -142,3 +142,26 @@ resource "aws_lambda_function" "recompute_stats" {
   # each) on top of the outside API requests.
   timeout = 60
 }
+
+resource "aws_lambda_function" "mcp_games" {
+  function_name = "${local.name_prefix}-mcp-games"
+  role          = aws_iam_role.mcp_games_lambda.arn
+  handler       = "handler.lambda_handler"
+  runtime       = "python3.14"
+
+  filename         = data.archive_file.lambda_zip["mcp_games"].output_path
+  source_code_hash = data.archive_file.lambda_zip["mcp_games"].output_base64sha256
+
+  environment {
+    variables = {
+      ACTIVITY_TABLE       = aws_dynamodb_table.activity_records.name
+      STATS_TABLE          = aws_dynamodb_table.singleton_stats.name
+      MCP_SECRET_PARAMETER = aws_ssm_parameter.mcp_path_secret.name
+    }
+  }
+
+  # 30s is all API Gateway waits anyway; log_results and recompute are the
+  # slow tools.
+  timeout     = 30
+  memory_size = 512
+}

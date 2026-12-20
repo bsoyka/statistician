@@ -82,6 +82,33 @@ def compute_overall_stats(results: list[dict], today: date | None = None) -> dic
     return stats
 
 
+def head_to_head(player: str, other: str, results: list[dict]) -> dict:
+    """Wins, losses and ties between two players on the puzzles both played,
+    by ``score`` (higher is better). Computed on read only: comparisons are
+    never written to the stats table."""
+    mine = {r["puzzle_date"]: r for r in results if r["player"] == player}
+    theirs = {r["puzzle_date"]: r for r in results if r["player"] == other}
+
+    record = {"wins": 0, "losses": 0, "ties": 0}
+    puzzles = []
+    for day in sorted(mine.keys() & theirs.keys()):
+        a, b = _p(mine[day])["score"], _p(theirs[day])["score"]
+        if a is None or b is None:
+            continue
+        outcome = "wins" if a > b else "losses" if a < b else "ties"
+        record[outcome] += 1
+        puzzles.append(
+            {
+                "puzzle_date": day,
+                "puzzle": _p(mine[day])["puzzle"],
+                player: _p(mine[day])["headline"],
+                other: _p(theirs[day])["headline"],
+                "result": outcome[:-1] if outcome != "losses" else "loss",
+            }
+        )
+    return {"player": player, "opponent": other, "shared_puzzles": len(puzzles), **record, "puzzles": puzzles}
+
+
 # --- Per game ---------------------------------------------------------------
 
 
