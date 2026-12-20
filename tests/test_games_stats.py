@@ -202,3 +202,26 @@ def test_unfinished_games_dont_count_against_the_win_rate():
     stats = compute_game_stats("wordle", results, today=date(2026, 12, 19))
     assert (stats["played_total"], stats["win_rate_pct"], stats["unfinished_total"]) == (2, 100, 1)
     assert stats["current_win_streak"] == 1
+
+
+def test_unfinished_games_arent_losses_in_game_stats():
+    lost = parse("wordle", "share_text", "Wordle 1,997 X/6")
+    abandoned = {**parse("wordle", "share_text", "Wordle 1,998 4/6"), "solved": False, "complete": False, "guesses": None}
+    results = [{"puzzle_date": "2026-12-17", "parsed": lost}, {"puzzle_date": "2026-12-18", "parsed": abandoned}]
+    assert compute_game_stats("wordle", results)["guesses_x_total"] == 1
+
+    finished = parse("connections", "share_text", "Connections\nPuzzle #1\n🟨🟨🟨🟨\n🟩🟩🟩🟩\n🟦🟦🟦🟦\n🟪🟪🟪🟪")
+    stuck = {**finished, "solved": False, "complete": False, "mistakes": 3}
+    results = [{"puzzle_date": "2026-12-17", "parsed": finished}, {"puzzle_date": "2026-12-18", "parsed": stuck}]
+    assert compute_game_stats("connections", results)["avg_mistakes"] == Decimal("0.00")
+
+
+def test_an_impossible_mini_time_counts_as_solved_but_not_timed(nyt_states):
+    state = nyt_states["mini_2026_12_19"]
+    two = {**state, "game_data": {**state["game_data"], "firstSolve": 2, "playTimeSeconds": 2}}
+    fast, normal = parse("crossword_mini", "nyt_state", two), parse("crossword_mini", "nyt_state", state)
+    assert fast["time_suspect"] and fast["score"] is None and fast["solved"]
+    results = [{"puzzle_date": "2026-12-18", "parsed": fast}, {"puzzle_date": "2026-12-19", "parsed": normal}]
+    stats = compute_game_stats("crossword_mini", results, today=date(2026, 12, 19))
+    assert (stats["solved_total"], stats["best_time_s"], stats["suspect_time_total"]) == (2, 67, 1)
+    assert stats["best_score"] == -67

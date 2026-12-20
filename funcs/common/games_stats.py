@@ -132,11 +132,12 @@ def head_to_head(player: str, other: str, results: list[dict]) -> dict:
 
 
 def _wordle(results: list[dict]) -> dict:
-    parsed = [_p(r) for r in results]
+    parsed = [_p(r) for r in results if _p(r).get("complete", True)]
     solved = [p for p in parsed if p["solved"]]
     stats = {
         "hard_mode_pct": _pct(sum(1 for p in parsed if p.get("hard_mode")), len(parsed)),
         "avg_guesses": _avg([p["guesses"] for p in solved]),
+        # Finished losses only: an abandoned game isn't an X.
         "guesses_x_total": len(parsed) - len(solved),
     }
     counts = Counter(p["guesses"] for p in solved)
@@ -159,7 +160,8 @@ def _wordle(results: list[dict]) -> dict:
 
 
 def _connections(results: list[dict]) -> dict:
-    parsed = [_p(r) for r in results]
+    # Finished puzzles only, so an abandoned one doesn't skew the averages.
+    parsed = [_p(r) for r in results if _p(r).get("complete", True)]
     solved = [p for p in parsed if p["solved"]]
     stats = {
         "avg_mistakes": _avg([p["mistakes"] for p in parsed]),
@@ -277,15 +279,17 @@ def _tempotuner(results: list[dict]) -> dict:
 
 def _crossword(results: list[dict]) -> dict:
     solved = [r for r in results if _p(r)["solved"]]
-    times = [_p(r)["time_s"] for r in solved]
+    timed = [r for r in solved if not _p(r).get("time_suspect")]
+    times = [_p(r)["time_s"] for r in timed]
     stats = {
+        "suspect_time_total": len(solved) - len(timed),
         "clean_total": sum(1 for r in solved if _p(r)["clean"]),
         "clean_pct": _pct(sum(1 for r in solved if _p(r)["clean"]), len(solved)),
         "best_time_s": min(times) if times else None,
         "avg_time_s": _avg(times, places=0),
         "avg_time_s_recent": _avg(times[-RECENT:], places=0),
     }
-    for day, day_results in _by_weekday(solved).items():
+    for day, day_results in _by_weekday(timed).items():
         day_times = [_p(r)["time_s"] for r in day_results]
         stats[f"best_time_s_{day}"] = min(day_times)
         stats[f"avg_time_s_{day}"] = _avg(day_times, places=0)

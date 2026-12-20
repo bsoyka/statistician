@@ -25,9 +25,10 @@ import re
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
-PARSER_VERSION = 3
+PARSER_VERSION = 4
 # 2: Perceptle category emoji.
 # 3: official tier names (Krillion, Pour, Chainle, Perceptle), Poople par.
+# 4: crossword times too fast to be real are flagged and left unscored.
 
 GAMES = (
     "wordle",
@@ -50,6 +51,11 @@ GAMES = (
 )
 
 CROSSWORDS = ("crossword_mini", "crossword_midi", "crossword_daily")
+
+# Solve times faster than these can't be real (a Mini's record is around
+# 10 s), so they're kept as solves but left out of times and scores. NYT
+# records them anyway, e.g. when another device had already filled the grid.
+MIN_PLAUSIBLE_TIME_S = {"crossword_mini": 8, "crossword_midi": 20, "crossword_daily": 60}
 
 # Games that can be won or lost. The rest are scored without a pass/fail, so
 # win rates and win streaks would just repeat play counts; stats skip them.
@@ -562,7 +568,7 @@ def _parse_nyt_state(game: str, state: dict) -> dict:
     elif game == "connections":
         parsed = _connections_state(game_data, print_date)
     else:
-        parsed = _crossword_state(game_data, nyt_id)
+        parsed = _crossword_state(game, game_data, nyt_id)
         played_at = _iso(game_data.get("firstSolveDate")) or played_at
 
     return {
@@ -630,7 +636,7 @@ def _connections_state(game_data: dict, print_date: str) -> dict:
     }
 
 
-def _crossword_state(game_data: dict, nyt_id: str) -> dict:
+def _crossword_state(game: str, game_data: dict, nyt_id: str) -> dict:
     # NYT keeps firstSolve at 0 until the puzzle is solved, so only a
     # positive time means solved.
     seconds = game_data.get("firstSolve")
@@ -638,6 +644,7 @@ def _crossword_state(game_data: dict, nyt_id: str) -> dict:
     used_aid = bool(game_data.get("firstSolveUsedAid"))
     revealed = bool(game_data.get("firstSolveRevealedOrReset"))
     completion = game_data.get("completionFraction") or 0
+    suspect = solved and seconds < MIN_PLAUSIBLE_TIME_S[game]
     return {
         "puzzle": nyt_id,
         "solved": solved,
@@ -649,8 +656,9 @@ def _crossword_state(game_data: dict, nyt_id: str) -> dict:
         "revealed_or_reset": revealed,
         "clean": solved and not used_aid and not revealed,
         "star": game_data.get("star") or None,
-        "headline": _clock(int(seconds)) if solved else "unsolved",
-        "score": -int(seconds) if solved else None,
+        "time_suspect": suspect,
+        "headline": (_clock(int(seconds)) + (" (suspect)" if suspect else "")) if solved else "unsolved",
+        "score": -int(seconds) if solved and not suspect else None,
     }
 
 
