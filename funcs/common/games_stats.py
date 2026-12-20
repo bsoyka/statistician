@@ -31,15 +31,13 @@ def compute_game_stats(game: str, results: list[dict], today: date | None = None
     if not results:
         return {}
 
-    today = today or date.today()
+    today = today or local_today()
     stats = {
         "played_total": len(results),
         "solved_total": sum(1 for r in results if _p(r)["solved"]),
         "win_rate_pct": _pct(sum(1 for r in results if _p(r)["solved"]), len(results)),
         **_streaks([r["puzzle_date"] for r in results], today, "streak"),
-        **_streaks(
-            [r["puzzle_date"] for r in results if _p(r)["solved"]], today, "win_streak"
-        ),
+        **_win_streaks(game, results, today),
     }
 
     scores = [_p(r)["score"] for r in results if _p(r)["score"] is not None]
@@ -61,8 +59,10 @@ def compute_overall_stats(results: list[dict], today: date | None = None) -> dic
     if not results:
         return {}
 
-    today = today or date.today()
-    days = sorted({r["puzzle_date"] for r in results})
+    today = today or local_today()
+    # Days are when results were played, not puzzle dates, so catching up on
+    # archive puzzles in one sitting counts as one day.
+    days = sorted({_local_day(r) for r in results})
     stats = {
         "days_played_total": len(days),
         "results_total": len(results),
@@ -220,6 +220,62 @@ def _by_weekday(results: list[dict]) -> dict[str, list[dict]]:
     return groups
 
 
+def local_today() -> date:
+    return datetime.now(LOCAL_TZ).date()
+
+
+def _local_moment(played_at) -> datetime | None:
+    """A played_at timestamp in local time: its own offset when it has one,
+    LOCAL_TZ for UTC (NYT's) or naive ones."""
+    try:
+        moment = datetime.fromisoformat(played_at)
+    except (TypeError, ValueError):
+        return None
+    if moment.tzinfo is None:
+        return moment.replace(tzinfo=LOCAL_TZ)
+    if moment.utcoffset() == timedelta(0):
+        return moment.astimezone(LOCAL_TZ)
+    return moment
+
+
+def _local_day(result: dict) -> str:
+    moment = _local_moment(result.get("played_at"))
+    return moment.date().isoformat() if moment else result["puzzle_date"]
+
+
+def _is_loss(game: str, result: dict) -> bool:
+    """A finished, failed puzzle. An unsolved crossword is never a loss (it can
+    still be solved), and neither is an NYT game still in progress."""
+    parsed = _p(result)
+    if parsed["solved"] or game in CROSSWORDS:
+        return False
+    return parsed.get("complete", True)
+
+
+def _win_streaks(game: str, results: list[dict], today: date) -> dict:
+    """Current and longest runs of consecutive days solved. A loss or a
+    missed day ends a run, and the current run counts only if it reaches today
+    or yesterday."""
+    outcomes = sorted(
+        (date.fromisoformat(r["puzzle_date"]), _p(r)["solved"])
+        for r in results
+        if _p(r)["solved"] or _is_loss(game, r)
+    )
+    longest = run = 0
+    previous = None
+    for day, solved in outcomes:
+        if not solved:
+            run = 0
+        elif previous and day - previous == timedelta(days=1) and run:
+            run += 1
+        else:
+            run = 1
+        longest = max(longest, run)
+        previous = day
+    current = run if previous and today - previous <= timedelta(days=1) else 0
+    return {"current_win_streak": current, "max_win_streak": longest}
+
+
 def _streaks(dates: list[str], today: date, name: str) -> dict:
     """Current and longest runs of consecutive dates. The current run counts
     only if it reaches today or yesterday, so a missed day ends it."""
@@ -237,14 +293,9 @@ def _streaks(dates: list[str], today: date, name: str) -> dict:
 
 
 def _time_of_day(played_at: str) -> str | None:
-    try:
-        moment = datetime.fromisoformat(played_at)
-    except (TypeError, ValueError):
+    moment = _local_moment(played_at)
+    if moment is None:
         return None
-    if moment.tzinfo is None:
-        moment = moment.replace(tzinfo=LOCAL_TZ)
-    elif moment.utcoffset() == timedelta(0):
-        moment = moment.astimezone(LOCAL_TZ)
     name = TIMES_OF_DAY[0][0]
     for bucket, start in TIMES_OF_DAY:
         if moment.hour >= start:

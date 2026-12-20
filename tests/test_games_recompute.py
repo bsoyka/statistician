@@ -58,7 +58,7 @@ def test_recompute_writes_private_game_stats():
     assert stats["games.wordle.played_total"] == (1, False)
     assert stats["games.wordle.avg_guesses"][0] == 4
     assert stats["games.krillion.best_score"][0] == 300
-    assert stats["games.all.days_played_total"][0] == 4
+    assert stats["games.all.days_played_total"][0] == 1  # all logged the same morning
     assert all(key.startswith("games.") for key in stats)
     assert set(result["stats"]) == set(stats)
     assert get_public_stats() == []
@@ -139,3 +139,27 @@ def test_a_games_failure_still_lets_the_rest_run(monkeypatch):
         handler.lambda_handler({}, None)
 
     assert "volunteering.overall.hours_total" in snapshot()
+
+
+def test_stats_no_longer_produced_are_deleted():
+    log(BEN[:1], "ben")
+    recompute_games(today=TODAY)
+    assert "games.wordle.avg_guesses" in snapshot()
+
+    # The only Wordle turns out to have been a loss.
+    games_table._TABLE.update_item(
+        Key={"pk": "ACTIVITY#GAME#wordle", "sk": "DATE#2026-10-30#PLAYER#ben"},
+        UpdateExpression="SET parsed.solved = :f, parsed.guesses = :n, parsed.score = :z",
+        ExpressionAttributeValues={":f": False, ":n": None, ":z": 0},
+    )
+    result = recompute_games("wordle", today=TODAY)
+    assert "games.wordle.avg_guesses" in result["deleted"]
+    assert "games.wordle.avg_guesses" not in snapshot()
+
+
+def test_a_single_game_recompute_leaves_other_games_alone():
+    log(BEN, "ben")
+    recompute_games(today=TODAY)
+    before = snapshot()
+    recompute_games("wordle", today=TODAY)
+    assert snapshot() == before

@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 from common.games_parse import detect_game, parse
@@ -107,3 +107,51 @@ def test_overall(game_log):
     assert stats["current_streak_days"] == 1
     assert stats["favorite_time_of_day"] == "morning"
     assert sum(stats[f"played_{n}_pct"] for n in ("morning", "afternoon", "evening", "night")) in (99, 100, 101)
+
+
+# --- Review fixes -----------------------------------------------------------
+
+
+def wordle_day(day, text, played_at=None):
+    parsed = parse("wordle", "share_text", text)
+    return {"game": "wordle", "puzzle_date": day, "played_at": played_at, "parsed": parsed}
+
+
+def test_a_loss_ends_the_current_win_streak():
+    results = [
+        wordle_day("2026-12-17", "Wordle 1,997 3/6"),
+        wordle_day("2026-12-18", "Wordle 1,998 4/6"),
+        wordle_day("2026-12-19", "Wordle 1,999 X/6"),
+    ]
+    stats = compute_game_stats("wordle", results, today=date(2026, 12, 19))
+    assert stats["current_win_streak"] == 0
+    assert stats["max_win_streak"] == 2
+    assert stats["current_streak"] == 3  # played, though
+
+
+def test_an_unfinished_crossword_doesnt_end_a_win_streak(nyt_states):
+    solved = parse("crossword_mini", "nyt_state", nyt_states["mini_2026_12_19"])
+    unfinished = parse("crossword_mini", "nyt_state", nyt_states["mini_2026_12_09_unfinished"])
+    results = [
+        {"puzzle_date": "2026-12-18", "parsed": solved},
+        {"puzzle_date": "2026-12-19", "parsed": unfinished},
+    ]
+    assert compute_game_stats("crossword_mini", results, today=date(2026, 12, 19))["current_win_streak"] == 1
+
+
+def test_today_is_the_local_date(monkeypatch):
+    from common import games_stats
+
+    assert games_stats.local_today() == datetime.now(games_stats.LOCAL_TZ).date()
+
+
+def test_days_played_count_when_played_not_puzzle_dates():
+    """Three archive puzzles caught up in one evening are one day played."""
+    results = [
+        wordle_day("2026-12-10", "Wordle 1,990 3/6", "2026-12-19T20:00:00-06:00"),
+        wordle_day("2026-12-11", "Wordle 1,991 3/6", "2026-12-19T20:05:00-06:00"),
+        wordle_day("2026-12-12", "Wordle 1,992 3/6", "2026-12-20T02:10:00Z"),  # 20:10 Chicago
+    ]
+    stats = compute_overall_stats(results, today=date(2026, 12, 19))
+    assert stats["days_played_total"] == 1
+    assert stats["current_streak_days"] == 1

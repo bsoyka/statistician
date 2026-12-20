@@ -24,7 +24,7 @@ Ported from the vault prototype (``_Meta/Scripts/games.py``). Stdlib only.
 import re
 from datetime import date, datetime, timedelta, timezone
 
-PARSER_VERSION = 1
+PARSER_VERSION = 2  # 2: Perceptle category emoji
 
 GAMES = (
     "wordle",
