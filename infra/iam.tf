@@ -162,6 +162,16 @@ resource "aws_iam_role_policy" "recompute_stats_dynamodb" {
         Resource = aws_dynamodb_table.activity_records.arn
       },
       {
+        # Game results parsed by an older parser are re-parsed and rewritten
+        # before game stats are computed.
+        Sid    = "RewriteStaleGameResults"
+        Effect = "Allow"
+        Action = [
+          "dynamodb:BatchWriteItem"
+        ]
+        Resource = aws_dynamodb_table.activity_records.arn
+      },
+      {
         Sid    = "ReadWriteStatsTable"
         Effect = "Allow"
         Action = [

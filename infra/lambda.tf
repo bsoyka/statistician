@@ -138,5 +138,7 @@ resource "aws_lambda_function" "recompute_stats" {
     }
   }
 
-  timeout = 30
+  # Game stats add a couple hundred put_stat calls (a GetItem and PutItem
+  # each) on top of the outside API requests.
+  timeout = 60
 }

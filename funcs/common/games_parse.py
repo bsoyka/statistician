@@ -298,15 +298,14 @@ def _perceptle(text: str) -> dict:
     )
     lines = text.splitlines()
     # The second line is one emoji and number per category, e.g. "🔢 87  🎯 84".
-    categories = [
-        int(value) for value in re.findall(r"(\d+)", lines[1])
-    ] if len(lines) > 1 else []
+    pairs = re.findall(r"([^\d\s]+)\s*(\d+)", lines[1]) if len(lines) > 1 else []
     score = int(m[3])
     return {
         "puzzle": str(_num(m[1])),
         "solved": True,
         "grade": m[2],
-        "category_scores": categories,
+        "categories": [emoji for emoji, _ in pairs],
+        "category_scores": [int(value) for _, value in pairs],
         "headline": f"{m[2]} ({score})",
         "score": score,
     }

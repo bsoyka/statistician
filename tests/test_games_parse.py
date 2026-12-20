@@ -29,7 +29,7 @@ EXPECTED_LOG = [
     ("krillion", "112", {"total": 240}),
     ("krillion", "116", {"total": 365}),
     ("connections", "1248", {"solved": False, "mistakes": 4, "order": ["green", "yellow"], "headline": "lost", "score": -1}),
-    ("perceptle", "147", {"grade": "B", "score": 81, "category_scores": [87, 84, 98, 48, 88]}),
+    ("perceptle", "147", {"grade": "B", "score": 81, "categories": ["🔢", "🎯", "📐", "🥁", "✂️"], "category_scores": [87, 84, 98, 48, 88]}),
     ("pour", "72", {"total": 353, "squares": "⭐⭐⬛🟥🟧"}),
     ("truth_sweeper", "66", {"solved": True, "hearts": 2, "seconds": 352}),
     ("size_it_up", "124", {"total": 220, "round_scores": [0, 39, 96, 1, 84]}),
