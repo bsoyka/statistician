@@ -138,13 +138,13 @@ class _ExpressionMap:
             return False
 
 
-def get_public_fun_facts() -> list[str]:
-    items = get_public_stats()
-    facts: list[str] = []
+def get_public_fun_facts() -> dict[str, str]:
+    """Each public stat's fun fact, by its stat key."""
+    facts: dict[str, str] = {}
 
-    for item in items:
+    for item in get_public_stats():
         rendered = render_fun_fact(item)
         if rendered:
-            facts.append(rendered)
+            facts[item["stat_key"]] = rendered
 
     return facts

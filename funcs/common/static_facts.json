@@ -1,20 +1,210 @@
-[
-  "I've received a Civilian Service Achievement Medal from the U.S. Army.",
-  "I won 2nd place in a national photography competition.",
-  "I'm a certified drone operator.",
-  "I'm a trained weather spotter with the National Weather Service.",
-
-  "I'm lactose intolerant.",
-  "I've watched <cite>The Office</cite> more times than I can count.",
-  "I played the trombone for about six years.",
-  "I'm a \"Red Member\" at Chick-fil-A.",
-  "At one point, there were 30,842 unread emails in my inbox.",
-  "I've moved over a dozen times.",
-  "The first concert I ever attended was Ed Sheeran.",
-
-  "I prefer aisle seats on airplanes.",
-  "I firmly believe adding raisins to any dessert makes it worse.",
-  "Ketchup is great, but I don't like mustard.",
-
-  "I built an <a href=\"https://gh.bsoyka.me/statistician\">overcomplicated API</a> just to keep track of facts like this one."
-]
+{
+  "facts": [
+    {
+      "id": "army-medal",
+      "text": "I've received a Civilian Service Achievement Medal from the U.S. Army."
+    },
+    {
+      "id": "photo-competition",
+      "text": "I won 2nd place in a national photography competition."
+    },
+    {
+      "id": "drone",
+      "text": "I'm a certified drone operator."
+    },
+    {
+      "id": "weather-spotter",
+      "text": "I'm a trained weather spotter with the National Weather Service."
+    },
+    {
+      "id": "lactose",
+      "text": "I'm lactose intolerant.",
+      "lies": [
+        "I have a glass of milk with dinner every night."
+      ]
+    },
+    {
+      "id": "the-office",
+      "text": "I've watched <cite>The Office</cite> more times than I can count.",
+      "lies": [
+        "I've never made it past the second season of <cite>The Office</cite>.",
+        "I've never seen a single episode of <cite>The Office</cite>."
+      ]
+    },
+    {
+      "id": "trombone",
+      "text": "I played the trombone for about six years.",
+      "lies": [
+        "I played the cello for about six years.",
+        "I've never played an instrument."
+      ],
+      "story": "I played from 6th through 12th grade, starting on my dad's old trombone."
+    },
+    {
+      "id": "unread-emails",
+      "text": "At one point, there were 30,842 unread emails in my inbox.",
+      "lies": [
+        "I've never had more than 10 unread emails at once."
+      ]
+    },
+    {
+      "id": "moved",
+      "text": "I've moved over a dozen times.",
+      "lies": [
+        {
+          "text": "I've lived in the same house my whole life.",
+          "also": [
+            "life.schools_attended_unique"
+          ]
+        },
+        {
+          "text": "I went to the same school from kindergarten through graduation.",
+          "also": [
+            "life.schools_attended_unique"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "first-concert",
+      "text": "The first concert I ever attended was Ed Sheeran.",
+      "lies": [
+        "The first concert I ever attended was Taylor Swift.",
+        "I've never been to a concert."
+      ]
+    },
+    {
+      "id": "aisle-seats",
+      "text": "I prefer aisle seats on airplanes.",
+      "lies": [
+        "I always take the window seat on airplanes.",
+        {
+          "text": "I've never been on an airplane.",
+          "also": [
+            "flight-miles"
+          ]
+        }
+      ],
+      "story": "About 86% of my flights have been in an aisle seat."
+    },
+    {
+      "id": "flight-miles",
+      "text": "I've flown over 80,000 miles.",
+      "story": "That's across 91 flights.",
+      "lies": [
+        "I've flown over 80,000 miles, all on one airline."
+      ]
+    },
+    {
+      "id": "raisins",
+      "text": "I firmly believe adding raisins to any dessert makes it worse.",
+      "lies": [
+        "I think raisins make just about any dessert better."
+      ]
+    },
+    {
+      "id": "mustard",
+      "text": "Ketchup is great, but I don't like mustard.",
+      "lies": [
+        "Mustard is great, but I don't like ketchup."
+      ]
+    },
+    {
+      "id": "most-played-song",
+      "text": "My most-played song ever is “Classic” by MKTO.",
+      "story": "It's at over 250 plays. My top artist is AJR, at over 120 hours.",
+      "lies": [
+        "My most-played song ever is “Bohemian Rhapsody.”",
+        "My most-played song ever is “Stick Season” by Noah Kahan."
+      ]
+    },
+    {
+      "id": "wicked",
+      "text": "I saw both <cite>Wicked</cite> movies in theaters on Thanksgiving Eve, a year apart, completely by coincidence.",
+      "lies": [
+        "I've never seen <cite>Wicked</cite>.",
+        "I saw <cite>Wicked</cite> on opening night, in costume."
+      ]
+    },
+    {
+      "id": "viral-article",
+      "text": "An article I wrote in eighth grade got over 100,000 views.",
+      "story": "It was about new GitHub products, back in May 2020.",
+      "lies": [
+        "I've never had an article reach 1,000 views."
+      ]
+    },
+    {
+      "id": "first-job",
+      "text": "My first job was bagging groceries.",
+      "lies": [
+        "My first job was lifeguarding.",
+        "My first job was at a movie theater."
+      ]
+    },
+    {
+      "id": "five-stars",
+      "text": "I've given five stars to both <cite>Paddington</cite> and <cite>The Shawshank Redemption</cite>.",
+      "lies": [
+        "I fell asleep during <cite>The Shawshank Redemption</cite>.",
+        "I think <cite>Paddington</cite> is overrated."
+      ]
+    },
+    {
+      "id": "step-record",
+      "text": "Since 2019, my record for steps in a day is 26,300, at Disneyland.",
+      "lies": [
+        "My record for steps in a day was set running a marathon."
+      ]
+    },
+    {
+      "id": "advent-of-code",
+      "text": "I've solved over 100 Advent of Code puzzles, usually right when they unlock at 11 p.m.",
+      "lies": [
+        "I've solved every Advent of Code puzzle ever released."
+      ]
+    },
+    {
+      "id": "instagram-likes",
+      "text": "I've liked over 90,000 Instagram posts.",
+      "story": "That's about 40 a day since 2020.",
+      "lies": [
+        "I've liked fewer than 100 Instagram posts."
+      ]
+    },
+    {
+      "id": "survey",
+      "text": "I once got 3,401 people to take my 50-question “Have you ever…” survey.",
+      "story": "Most of them found it on Reddit.",
+      "lies": [
+        "I once got 3,401 people to take my survey by paying each of them a dollar."
+      ]
+    },
+    {
+      "id": "shoes",
+      "text": "I own over 20 pairs of shoes.",
+      "lies": [
+        "I own exactly three pairs of shoes."
+      ]
+    },
+    {
+      "id": "keychains",
+      "text": "I have a big keychain collection, though I haven't added to it in years.",
+      "lies": [
+        "I have a big snow globe collection."
+      ]
+    },
+    {
+      "id": "indoor-skydiving",
+      "text": "I've been indoor skydiving, but never outdoor skydiving.",
+      "lies": [
+        "I've been skydiving twice."
+      ]
+    },
+    {
+      "id": "statistician",
+      "text": "I built an <a href=\"https://gh.bsoyka.me/statistician\">overcomplicated API</a> just to keep track of facts like this one."
+    }
+  ],
+  "lies": []
+}
