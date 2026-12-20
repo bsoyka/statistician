@@ -22,6 +22,7 @@ ALL_FUNCS=(
   private_volunteer
   private_ctl
   private_solves
+  private_games
   recompute_stats
 )
 

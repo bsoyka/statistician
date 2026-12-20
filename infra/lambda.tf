@@ -101,6 +101,27 @@ resource "aws_lambda_function" "private_solves" {
   memory_size = 512
 }
 
+resource "aws_lambda_function" "private_games" {
+  function_name = "${local.name_prefix}-private-games"
+  role          = aws_iam_role.private_activity_lambda.arn
+  handler       = "handler.lambda_handler"
+  runtime       = "python3.14"
+
+  filename         = data.archive_file.lambda_zip["private_games"].output_path
+  source_code_hash = data.archive_file.lambda_zip["private_games"].output_base64sha256
+
+  environment {
+    variables = {
+      ACTIVITY_TABLE = aws_dynamodb_table.activity_records.name
+    }
+  }
+
+  # Same reasoning as private_solves: a batch backfill parses every record and
+  # does a range Query per game plus BatchWriteItem calls.
+  timeout     = 30
+  memory_size = 512
+}
+
 resource "aws_lambda_function" "recompute_stats" {
   function_name = "${local.name_prefix}-recompute-stats"
   role          = aws_iam_role.recompute_stats_lambda.arn

@@ -18,6 +18,9 @@ locals {
     private_solves = {
       handler_dir = "${path.module}/../funcs/private_solves"
     }
+    private_games = {
+      handler_dir = "${path.module}/../funcs/private_games"
+    }
     recompute_stats = {
       handler_dir = "${path.module}/../funcs/recompute_stats"
     }
