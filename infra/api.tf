@@ -247,3 +247,26 @@ resource "aws_lambda_permission" "private_games_apigw" {
   principal     = "apigateway.amazonaws.com"
   source_arn    = "${aws_apigatewayv2_api.http.execution_arn}/*/*/private/games/*"
 }
+
+# No JWT authorizer: the MCP server checks its secret path segment itself, so
+# a wrong secret gets the same bare 404 as any unknown path.
+resource "aws_apigatewayv2_integration" "mcp_games" {
+  api_id                 = aws_apigatewayv2_api.http.id
+  integration_type       = "AWS_PROXY"
+  integration_uri        = aws_lambda_function.mcp_games.invoke_arn
+  payload_format_version = "2.0"
+}
+
+resource "aws_apigatewayv2_route" "mcp_games" {
+  api_id    = aws_apigatewayv2_api.http.id
+  route_key = "ANY /mcp/{secret}"
+  target    = "integrations/${aws_apigatewayv2_integration.mcp_games.id}"
+}
+
+resource "aws_lambda_permission" "mcp_games_apigw" {
+  statement_id  = "AllowExecutionFromAPIGateway-mcp-games"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.mcp_games.function_name
+  principal     = "apigateway.amazonaws.com"
+  source_arn    = "${aws_apigatewayv2_api.http.execution_arn}/*/*/mcp/*"
+}

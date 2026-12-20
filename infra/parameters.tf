@@ -62,3 +62,17 @@ resource "aws_iam_role_policy" "recompute_stats_secrets" {
     ]
   })
 }
+
+# The secret path segment the MCP server is reached at (/mcp/<secret>). Set it
+# with scripts/rotate_mcp_secret.py; until then the server rejects everything.
+resource "aws_ssm_parameter" "mcp_path_secret" {
+  name  = "/statistician/prod/mcp/path-secret"
+  type  = "SecureString"
+  value = "PLACEHOLDER"
+
+  tags = var.tags
+
+  lifecycle {
+    ignore_changes = [value]
+  }
+}

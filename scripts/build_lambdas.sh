@@ -23,6 +23,7 @@ ALL_FUNCS=(
   private_ctl
   private_solves
   private_games
+  mcp_games
   recompute_stats
 )
 
