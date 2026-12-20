@@ -326,3 +326,26 @@ def test_krillion_local_takes_official_tier_names():
     parsed = parse("krillion", "krillion_local", {"puzzle": 157, "rounds": rounds})
     assert parsed["tiers"] == ["deep_cut"] * 7
     assert parsed["total"] == 595
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Time Daily — Dex 19\n47.96/50 🟨🟩🟩🟩🟩",
+        "Time Daily — Dec 19\n47..96/50 🟨🟩🟩🟩🟩",
+        "Sound Daily — Dec 45\n44.89/50",
+    ],
+)
+def test_malformed_new_game_shares_are_parse_errors_not_crashes(text):
+    game = detect_game(text)
+    if game is not None:
+        with pytest.raises(GameParseError):
+            parse(game, "share_text", text)
+    with pytest.raises(GameParseError):
+        parse("dialed_time" if "Time" in text else "dialed_sound" if "Sound" in text else "vocalstim", "share_text", text)
+
+
+def test_a_garbled_vocalstim_song_line_is_a_warning():
+    parsed = parse("vocalstim", "share_text", "vocalstim #86 · cue the vocals\n🟨 ’79 dance · 0..49s late\n🎤 2,367 pts")
+    assert parsed["rounds"] == []
+    assert parsed["warnings"] == ["1 song line(s) not understood"]

@@ -304,3 +304,13 @@ def test_reversed_range_matches_nothing():
 def test_snapshot_dates_are_validated():
     with pytest.raises(ValueError):
         put_snapshot("2026-02-30", {"x": 1})
+
+
+@pytest.mark.parametrize(
+    "logged,expected",
+    [("2026-12-20", "2026-12-19"), ("2026-12-19", "2026-12-19"), ("2027-01-02", "2026-12-19")],
+)
+def test_dialed_dates_come_from_the_share(logged, expected):
+    """A late log keeps the share's own day, across a new year too."""
+    record = share("dialed_time", "Time Daily — Dec 19\n47.96/50 🟨🟩🟩🟩🟩", puzzle_date=logged)
+    assert record["puzzle_date"] == expected

@@ -141,6 +141,11 @@ class GameParseError(ValueError):
     """The raw payload isn't a result this parser understands."""
 
 
+# What a malformed payload raises from inside a parser (decimal's
+# InvalidOperation is an ArithmeticError).
+_MALFORMED = (AttributeError, ArithmeticError, IndexError, KeyError, TypeError, ValueError)
+
+
 def parse(game: str, source: str, raw) -> dict:
     """Parse one raw result. Raises GameParseError if it can't be parsed."""
     if not isinstance(game, str) or game not in GAMES:
@@ -166,7 +171,7 @@ def parse(game: str, source: str, raw) -> dict:
             parsed = _SHARE_PARSERS[game](raw.strip())
     except GameParseError:
         raise
-    except (AttributeError, IndexError, KeyError, TypeError, ValueError) as error:
+    except _MALFORMED as error:
         # Malformed payloads (a number where a word belongs, and so on) are
         # the caller's problem to fix, not a crash.
         raise GameParseError(f"malformed {source} for {game}: {error}") from error
@@ -182,7 +187,7 @@ def detect_game(text: str) -> str | None:
     for game, parser in _SHARE_PARSERS.items():
         try:
             parser(text.strip())
-        except GameParseError:
+        except (GameParseError, *_MALFORMED):
             continue
         return game
     return None
@@ -441,15 +446,17 @@ def _vocalstim(text: str) -> dict:
     rounds = [
         {"square": square, "song": song.strip(), "offset_s": float(secs) * (1 if way == "late" else -1)}
         for square, song, secs, way in re.findall(
-            r"^(\S+) (.+?) · ([\d.]+)s (late|early)$", text, re.MULTILINE
+            r"^(\S+) (.+?) · (\d+(?:\.\d+)?)s (late|early)$", text, re.MULTILINE
         )
     ]
+    cues = len(re.findall(r"s (?:late|early)$", text, re.MULTILINE))
     return {
         "puzzle": str(_num(m[1])),
         "solved": True,
         "total": _num(points[1]),
         "percentile": int(better[1]) if better else None,
         "rounds": rounds,
+        "warnings": [f"{cues - len(rounds)} song line(s) not understood"] if cues != len(rounds) else [],
         "headline": f"{_num(points[1]):,} pts",
         "score": _num(points[1]),
     }
@@ -494,13 +501,17 @@ def _tempotuner(text: str) -> dict:
 
 def _dialed(kind: str):
     def parser(text: str) -> dict:
-        m = _require(re.search(rf"{kind} Daily — ([A-Z][a-z]{{2}}) (\d+)", text), f"dialed {kind}")
-        score = _require(re.search(r"([\d.]+)/50 ?(\S*)", text), f"dialed {kind}")
-        month = _MONTHS.index(m[1].lower()) + 1
+        m = _require(re.search(rf"{kind} Daily — ([A-Z][a-z]{{2}}) (\d{{1,2}})\b", text), f"dialed {kind}")
+        _require(m[1].lower() in _MONTHS, f"dialed {kind}")
+        score = _require(re.search(r"(?<![\d.])(\d+(?:\.\d+)?)/50 ?(\S*)", text), f"dialed {kind}")
+        month, day = _MONTHS.index(m[1].lower()) + 1, int(m[2])
+        _require(1 <= day <= 31, f"dialed {kind}")
         total = Decimal(score[1])
         return {
-            # No puzzle number, and no year: the log's date settles the year.
-            "puzzle": f"{month:02d}-{int(m[2]):02d}",
+            # No puzzle number and no year: prepare_record() takes the year
+            # from the supplied date, so a late log still lands on the share's day.
+            "puzzle": f"{month:02d}-{day:02d}",
+            "month_day": [month, day],
             "solved": True,
             "total": total,
             "squares": "".join(_SQUARE.findall(score[2])),
