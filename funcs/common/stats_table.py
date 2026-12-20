@@ -33,6 +33,10 @@ def get_stat(stat_key: str) -> dict | None:
     return resp.get("Item")
 
 
+def delete_stat(stat_key: str) -> None:
+    _TABLE.delete_item(Key={"stat_key": stat_key})
+
+
 def put_stat(
     stat_key: str,
     value: int | Decimal | str,

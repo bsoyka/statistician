@@ -162,11 +162,28 @@ resource "aws_iam_role_policy" "recompute_stats_dynamodb" {
         Resource = aws_dynamodb_table.activity_records.arn
       },
       {
+        # Game results parsed by an older parser are re-parsed and rewritten
+        # before game stats are computed, with conditional writes. A result
+        # whose date changed moves in a transaction (a Put and a Delete).
+        Sid    = "RewriteStaleGameResults"
+        Effect = "Allow"
+        Action = [
+          "dynamodb:DeleteItem",
+          "dynamodb:GetItem",
+          "dynamodb:PutItem"
+        ]
+        Resource = aws_dynamodb_table.activity_records.arn
+      },
+      {
         Sid    = "ReadWriteStatsTable"
         Effect = "Allow"
         Action = [
+          # Scan and DeleteItem remove games.* stats a recompute no longer
+          # produces.
+          "dynamodb:DeleteItem",
           "dynamodb:GetItem",
           "dynamodb:PutItem",
+          "dynamodb:Scan",
           "dynamodb:UpdateItem"
         ]
         Resource = aws_dynamodb_table.singleton_stats.arn

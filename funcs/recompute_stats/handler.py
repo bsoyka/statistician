@@ -1,16 +1,21 @@
 import json
+import logging
 from datetime import datetime, timezone
 from decimal import ROUND_HALF_UP, Decimal
 
 import boto3
 import urllib3
 from common.activity_table import list_ctl_weeks, list_volunteer_entries
+from common.games_recompute import recompute_games
 from common.solves_table import get_solve_summary
+from common.response import json_default
 from common.stats_table import put_stat
 
 METERS_TO_MILES = Decimal("0.000621371")
 
 _SSM_CLIENT = boto3.client("ssm")
+
+logger = logging.getLogger()
 
 
 def current_year() -> str:
@@ -218,6 +223,16 @@ def fetch_strava() -> dict:
 
 
 def lambda_handler(event, context):
+    # Games go first and on their own, so an outage in an outside API below
+    # (see #8) can't keep them from updating. A games failure is re-raised at
+    # the end, after everything else has had its turn.
+    games_error = None
+    try:
+        games = recompute_games()
+    except Exception as error:
+        logger.exception("Recomputing game stats failed")
+        games, games_error = None, error
+
     ctl = recompute_ctl()
     volunteer = recompute_volunteer()
     solves = recompute_solves()
@@ -238,7 +253,7 @@ def lambda_handler(event, context):
         source="scheduled summary from CTL and volunteer logs in activity table",
     )
 
-    return {
+    response = {
         "statusCode": 200,
         "body": json.dumps(
             {
@@ -247,6 +262,13 @@ def lambda_handler(event, context):
                 "solves": solves,
                 "unsplash_response": unsplash,
                 "strava_response": strava,
-            }
+                "games": games,
+            },
+            default=json_default,
         ),
     }
+
+    if games_error is not None:
+        raise games_error
+
+    return response
