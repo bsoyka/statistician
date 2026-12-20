@@ -1,7 +1,6 @@
 import json
-from datetime import date
 
-from common.games_parse import GAMES, GameParseError
+from common.games_parse import GAMES, GameParseError, is_iso_date
 from common.games_table import (
     is_player_slug,
     list_results,
@@ -10,18 +9,9 @@ from common.games_table import (
 )
 from common.response import json_response
 
-# Keeps one request comfortably inside the 30s API Gateway limit.
-MAX_BATCH = 1000
-
-
-def validate_date(value: object) -> bool:
-    if not isinstance(value, str):
-        return False
-    try:
-        date.fromisoformat(value)
-        return True
-    except ValueError:
-        return False
+# Each result is its own conditional write, so this keeps one request
+# comfortably inside the 30s API Gateway limit.
+MAX_BATCH = 500
 
 
 def summarize(item: dict) -> dict:
@@ -94,10 +84,12 @@ def lambda_handler(event, context):
         date_from = query.get("from")
         date_to = query.get("to")
         for name, value in (("from", date_from), ("to", date_to)):
-            if value is not None and not validate_date(value):
+            if value is not None and not is_iso_date(value):
                 return json_response(
                     400, {"message": f"{name} must be an ISO date (YYYY-MM-DD)"}
                 )
+        if date_from and date_to and date_from > date_to:
+            return json_response(400, {"message": "from must not be after to"})
 
         items = list_results(
             game=game, player=player, date_from=date_from, date_to=date_to
