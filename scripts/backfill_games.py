@@ -19,6 +19,7 @@ the real table named by ACTIVITY_TABLE, with AWS credentials set.
 
 import argparse
 import json
+from datetime import date
 import os
 import sys
 from collections import Counter
@@ -76,7 +77,8 @@ def nyt_records(path: Path) -> tuple[list[dict], int]:
         game = NYT_GAMES.get(state.get("game"))
         game_data = state.get("game_data") or {}
         played = (
-            bool(game_data.get("completionFraction") or game_data.get("playTimeSeconds"))
+            game_data.get("firstSolve") is not None
+            or bool(game_data.get("completionFraction") or game_data.get("playTimeSeconds"))
             if game and game.startswith("crossword")
             else any(game_data.get("boardState") or []) or bool(game_data.get("guesses"))
         )
@@ -87,12 +89,22 @@ def nyt_records(path: Path) -> tuple[list[dict], int]:
     return records, skipped
 
 
+def iso_date(value: str) -> str:
+    """argparse type: a strict YYYY-MM-DD date."""
+    try:
+        if date.fromisoformat(value).isoformat() == value:
+            return value
+    except ValueError:
+        pass
+    raise argparse.ArgumentTypeError(f"{value!r} is not a YYYY-MM-DD date")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--vault", type=Path)
     parser.add_argument("--nyt", type=Path)
     parser.add_argument("--snapshot", type=Path)
-    parser.add_argument("--snapshot-date")
+    parser.add_argument("--snapshot-date", type=iso_date)
     parser.add_argument("--write", action="store_true", help="write to the real ACTIVITY_TABLE")
     args = parser.parse_args()
 
@@ -147,6 +159,8 @@ def main() -> None:
         print("WARN", *warning)
     for error in errors:
         print("ERROR", *error)
+    if errors:
+        sys.exit(f"{len(errors)} records failed to parse")
 
 
 def _start_dry_run() -> None:
