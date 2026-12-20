@@ -216,3 +216,34 @@ resource "aws_lambda_permission" "private_solves_apigw" {
   principal     = "apigateway.amazonaws.com"
   source_arn    = "${aws_apigatewayv2_api.http.execution_arn}/*/*/private/solves*"
 }
+
+resource "aws_apigatewayv2_integration" "private_games" {
+  api_id                 = aws_apigatewayv2_api.http.id
+  integration_type       = "AWS_PROXY"
+  integration_uri        = aws_lambda_function.private_games.invoke_arn
+  payload_format_version = "2.0"
+}
+
+resource "aws_apigatewayv2_route" "private_games_results_batch_post" {
+  api_id             = aws_apigatewayv2_api.http.id
+  route_key          = "POST /private/games/results/batch"
+  target             = "integrations/${aws_apigatewayv2_integration.private_games.id}"
+  authorization_type = "JWT"
+  authorizer_id      = aws_apigatewayv2_authorizer.jwt.id
+}
+
+resource "aws_apigatewayv2_route" "private_games_results_get" {
+  api_id             = aws_apigatewayv2_api.http.id
+  route_key          = "GET /private/games/results"
+  target             = "integrations/${aws_apigatewayv2_integration.private_games.id}"
+  authorization_type = "JWT"
+  authorizer_id      = aws_apigatewayv2_authorizer.jwt.id
+}
+
+resource "aws_lambda_permission" "private_games_apigw" {
+  statement_id  = "AllowExecutionFromAPIGateway-private-games"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.private_games.function_name
+  principal     = "apigateway.amazonaws.com"
+  source_arn    = "${aws_apigatewayv2_api.http.execution_arn}/*/*/private/games/*"
+}
