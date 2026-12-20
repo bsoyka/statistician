@@ -216,3 +216,89 @@ def test_snapshots():
     [snapshot] = list_snapshots()
     assert snapshot["entity_type"] == "game_snapshot"
     assert snapshot["stats"]["crossword_mini"]["avg"] == Decimal("45.5")
+
+
+# --- Review fixes -----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        {"game": "wordle", "source": [], "raw": WORDLE_1959},
+        {"game": ["wordle"], "source": "share_text", "raw": WORDLE_1959},
+        {"game": "pour", "source": "share_text", "raw": POUR_72, "puzzle_date": "20261211"},
+    ],
+)
+def test_malformed_records_are_parse_errors(record):
+    with pytest.raises(GameParseError):
+        prepare_record(record)
+
+
+def test_keeping_an_old_parse_keeps_its_old_version():
+    put_results_batch([share("wordle", WORDLE_1959)])
+    games_table._TABLE.update_item(
+        Key={"pk": "ACTIVITY#GAME#wordle", "sk": "DATE#2026-10-30#PLAYER#ben"},
+        UpdateExpression="SET parser_version = :v",
+        ExpressionAttributeValues={":v": 0},
+    )
+    put_results_batch(
+        [prepare_record({"game": "wordle", "source": "backfill", "raw": "Wordle 1959 4/6*"})]
+    )
+    assert stored("wordle", "2026-10-30")["parser_version"] == 0
+    assert reparse_stale_results() == 1
+
+
+def test_a_concurrent_write_is_merged_not_overwritten(monkeypatch, nyt_states):
+    """Another writer adds nyt_state after this batch has read the item. The
+    conditional put fails, so the batch re-reads and merges both sources."""
+    put_results_batch([share("wordle", WORDLE_1959)])
+    stale = games_table._existing_results("wordle", "2026-10-30", "2026-10-30")
+
+    put_results_batch(
+        [prepare_record({"game": "wordle", "source": "nyt_state", "raw": nyt_states["wordle_2026_10_30"]})]
+    )
+    monkeypatch.setattr(games_table, "_existing_results", lambda *args: stale)
+    result = put_results_batch(
+        [prepare_record({"game": "wordle", "source": "backfill", "raw": "Wordle 1959 4/6*"})]
+    )
+
+    assert result["unchanged"] == 1
+    item = stored("wordle", "2026-10-30")
+    assert set(item["sources"]) == {"share_text", "nyt_state", "backfill"}
+    assert item["best_source"] == "nyt_state"
+
+
+def test_reparse_moves_a_result_whose_date_changed(monkeypatch):
+    """Pour gains a known epoch: the stored result moves from the logged date
+    to the date its number implies, merging with a copy already there."""
+    put_results_batch([share("pour", POUR_72, puzzle_date="2026-12-12")])
+    games_table._TABLE.update_item(
+        Key={"pk": "ACTIVITY#GAME#pour", "sk": "DATE#2026-12-12#PLAYER#ben"},
+        UpdateExpression="SET parser_version = :v",
+        ExpressionAttributeValues={":v": 0},
+    )
+
+    from common import games_parse
+    from datetime import date
+
+    monkeypatch.setitem(games_parse.PUZZLE_ONE, "pour", date(2026, 10, 1))  # #72 = 2026-12-11
+    put_results_batch(
+        [prepare_record({"game": "pour", "source": "backfill", "raw": "Pour #72 · 353/500"})]
+    )
+
+    assert reparse_stale_results("pour") == 1
+    assert stored("pour", "2026-12-12") is None
+    moved = stored("pour", "2026-12-11")
+    assert set(moved["sources"]) == {"share_text", "backfill"}
+    assert moved["best_source"] == "share_text"
+    assert moved["parsed"]["squares"] == "⭐⭐⬛🟥🟧"
+
+
+def test_reversed_range_matches_nothing():
+    put_results_batch([share("pour", POUR_72, puzzle_date="2026-12-11")])
+    assert list_results("pour", date_from="2026-12-31", date_to="2026-12-01") == []
+
+
+def test_snapshot_dates_are_validated():
+    with pytest.raises(ValueError):
+        put_snapshot("2026-02-30", {"x": 1})

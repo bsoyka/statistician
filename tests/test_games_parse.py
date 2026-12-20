@@ -259,3 +259,42 @@ def test_krillion_local_rejects_unknown_tiers():
     entry = {**KRILLION_LOCAL, "rounds": [{"tier": "shark"}]}
     with pytest.raises(GameParseError):
         parse("krillion", "krillion_local", entry)
+
+
+# --- Review fixes -----------------------------------------------------------
+
+
+def test_truth_sweeper_unsolved_case_isnt_solved():
+    parsed = parse("truth_sweeper", "share_text", "Truth Sweeper #70 · case unsolved · 🖤🖤🖤 · 9:59")
+    assert parsed["solved"] is False
+    assert parsed["headline"] == "unsolved"
+    assert parsed["score"] == 0
+
+
+def test_only_plain_iso_dates_count():
+    from common.games_parse import is_iso_date
+
+    assert is_iso_date("2026-12-11")
+    for value in ("20261211", "2026-W50-5", "2026-12-1", "2026-02-30", None, 20261211):
+        assert not is_iso_date(value), value
+
+
+@pytest.mark.parametrize(
+    "game,source,raw",
+    [
+        ("wordle", "nyt_state", {"game": "wordleV2", "print_date": "2026-01-01", "game_data": {"boardState": [12345], "status": "WIN"}}),
+        ("crossword_mini", "nyt_state", {"game": "crossword_mini", "print_date": "2026-01-01", "game_data": {"firstSolve": "fast"}}),
+        ("connections", "nyt_state", {"game": "connections", "print_date": "2026-01-01", "game_data": {"guesses": [{"cards": "x"}]}}),
+        ("krillion", "krillion_local", {"puzzle": 1, "rounds": [{"tier": "🐟", "score": "lots"}]}),
+        ("wordle", [], "Wordle 1 3/6"),
+    ],
+)
+def test_malformed_payloads_are_parse_errors(game, source, raw):
+    with pytest.raises(GameParseError):
+        parse(game, source, raw)
+
+
+def test_krillion_local_date_comes_from_the_number():
+    parsed = parse("krillion", "krillion_local", {**KRILLION_LOCAL, "date": "2026-12-20"})
+    assert parsed["puzzle_date"] == "2026-12-19"
+    assert any("2026-12-20" in w for w in parsed["warnings"])

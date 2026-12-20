@@ -11,16 +11,21 @@ Everything lives in the activity table, following the cube-solve pattern:
 A result keeps every source it has been sent from (``sources``), and is parsed
 from the richest one (``best_source``). Re-sending a source the result already
 has is a no-op: the first copy wins.
+
+Every result write is conditional on the item being as it was read (absent,
+or at the same ``revision``, which each write increments), so overlapping
+imports and re-parses can't overwrite each other: the loser re-reads and
+merges again.
 """
 
 import os
 import re
 from collections import defaultdict
-from datetime import date
 from decimal import Decimal
 
 import boto3
-from boto3.dynamodb.conditions import Key
+from boto3.dynamodb.conditions import Attr, Key
+from botocore.exceptions import ClientError
 
 from common.activity_table import iso_now
 from common.dynamo import query_all
@@ -29,6 +34,7 @@ from common.games_parse import (
     PARSER_VERSION,
     SOURCE_RANK,
     GameParseError,
+    is_iso_date,
     parse,
     slim_source,
 )
@@ -36,7 +42,12 @@ from common.games_parse import (
 _TABLE = boto3.resource("dynamodb").Table(os.environ["ACTIVITY_TABLE"])
 
 DEFAULT_PLAYER = "ben"
+WRITE_ATTEMPTS = 3
 _SLUG = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
+
+
+class WriteConflict(Exception):
+    """A result kept changing underneath us for every attempt."""
 
 
 def result_pk(game: str) -> str:
@@ -75,11 +86,11 @@ def prepare_record(record: object) -> dict:
         raise GameParseError("record must be an object")
 
     game = record.get("game")
-    if game not in GAMES:
+    if not isinstance(game, str) or game not in GAMES:
         raise GameParseError(f"game must be one of {GAMES}")
 
     source = record.get("source")
-    if source not in SOURCE_RANK:
+    if not isinstance(source, str) or source not in SOURCE_RANK:
         raise GameParseError(f"source must be one of {tuple(SOURCE_RANK)}")
 
     player = record.get("player", DEFAULT_PLAYER)
@@ -87,7 +98,7 @@ def prepare_record(record: object) -> dict:
         raise GameParseError("player must be a lowercase slug")
 
     supplied_date = record.get("puzzle_date")
-    if supplied_date is not None and not _is_date(supplied_date):
+    if supplied_date is not None and not is_iso_date(supplied_date):
         raise GameParseError("puzzle_date must be a YYYY-MM-DD date")
 
     played_at = record.get("played_at")
@@ -128,15 +139,19 @@ def make_result_item(
     created_at: str,
     updated_at: str,
     parsed: dict | None = None,
+    parser_version: int = PARSER_VERSION,
+    revision: int = 1,
 ) -> dict:
     """The full item for a result, parsed from its best source.
 
     Pass `parsed` when it's already been parsed from that source, to skip
-    parsing it again.
+    parsing it again. When `parsed` is an older stored parse being kept, pass
+    its `parser_version` too, so the item is still re-parsed later.
     """
     best = best_source(sources)
     if parsed is None:
-        parsed = parse(game, best, sources[best])
+        parsed = parse(game, best, from_dynamo(sources[best]))
+        parser_version = PARSER_VERSION
     played_at = parsed.get("played_at") or played_at
 
     item = {
@@ -150,13 +165,63 @@ def make_result_item(
         "sources": sources,
         "best_source": best,
         "parsed": parsed,
-        "parser_version": PARSER_VERSION,
+        "parser_version": parser_version,
         "created_at": created_at,
         "updated_at": updated_at,
+        "revision": revision,
     }
     if played_at:
         item["played_at"] = played_at
     return to_dynamo(item)
+
+
+def merge_records(current: dict | None, records: list[dict], now: str) -> tuple[dict | None, list[str]]:
+    """Fold prepared records for one key into the stored item (or None).
+
+    Returns the item to write (None when nothing changed) and one status per
+    record: created, upgraded or unchanged.
+    """
+    item, statuses, changed = current, [], False
+    for record in records:
+        if item is None:
+            item = make_result_item(
+                game=record["game"],
+                player=record["player"],
+                puzzle_date=record["puzzle_date"],
+                sources={record["source"]: record["raw"]},
+                played_at=record["played_at"],
+                created_at=now,
+                updated_at=now,
+                parsed=record["parsed"],
+            )
+            statuses.append("created")
+            changed = True
+            continue
+
+        if record["source"] in item["sources"]:
+            statuses.append("unchanged")
+            continue
+
+        sources = {**item["sources"], record["source"]: record["raw"]}
+        upgraded = best_source(sources) != item["best_source"]
+        item = make_result_item(
+            game=record["game"],
+            player=record["player"],
+            puzzle_date=record["puzzle_date"],
+            sources=sources,
+            played_at=item.get("played_at") or record["played_at"],
+            created_at=item.get("created_at", now),
+            updated_at=now,
+            parsed=record["parsed"] if upgraded else item.get("parsed"),
+            parser_version=(
+                PARSER_VERSION if upgraded else int(item.get("parser_version", 0))
+            ),
+            revision=_next_revision(current),
+        )
+        statuses.append("upgraded" if upgraded else "unchanged")
+        changed = True
+
+    return (item if changed else None), statuses
 
 
 def put_results_batch(records: list[dict]) -> dict:
@@ -168,79 +233,86 @@ def put_results_batch(records: list[dict]) -> dict:
     it had, which re-parses it from that source. A lower-ranked new source is
     still kept in ``sources``, but the result itself is ``unchanged``.
 
-    Like put_solves_batch, records are grouped by game, and each group costs one
-    range Query over the dates it spans plus BatchWriteItem calls. Records for
-    the same key within one batch are merged in order before writing, since
-    BatchWriteItem rejects two writes to one key in a request.
+    Like put_solves_batch, records are grouped by game, and each group costs
+    one range Query over the dates it spans. Records for one key are merged in
+    order, then written with one conditional PutItem; if the item changed
+    since the Query, it's re-read and merged again.
     """
-    by_game: dict[str, list[tuple[int, dict]]] = defaultdict(list)
+    by_key: dict[tuple[str, str], list[tuple[int, dict]]] = defaultdict(list)
     for index, record in enumerate(records):
-        by_game[record["game"]].append((index, record))
+        sk = result_sk(record["puzzle_date"], record["player"])
+        by_key[(record["game"], sk)].append((index, record))
+
+    stored: dict[tuple[str, str], dict] = {}
+    by_game: dict[str, list[str]] = defaultdict(list)
+    for game, sk in by_key:
+        by_game[game].append(sk)
+    for game, sks in by_game.items():
+        dates = [sk.split("#")[1] for sk in sks]
+        for item in _existing_results(game, min(dates), max(dates)):
+            stored[(game, item["sk"])] = item
 
     now = iso_now()
     statuses: list[dict | None] = [None] * len(records)
-    to_write: dict[tuple[str, str], dict] = {}
+    for key, keyed in by_key.items():
+        current = stored.get(key)
+        for attempt in range(WRITE_ATTEMPTS):
+            item, key_statuses = merge_records(current, [r for _, r in keyed], now)
+            if item is None or _put_if_unchanged(item, current):
+                break
+            current = _get_result(*key)
+        else:
+            raise WriteConflict(f"{key[0]} {key[1]} kept changing; try again")
 
-    for game, game_records in by_game.items():
-        dates = [record["puzzle_date"] for _, record in game_records]
-        stored = {
-            item["sk"]: item for item in _existing_results(game, min(dates), max(dates))
-        }
-
-        for index, record in game_records:
-            sk = result_sk(record["puzzle_date"], record["player"])
-            current = to_write.get((game, sk)) or stored.get(sk)
-
-            if current is None:
-                item = make_result_item(
-                    game=game,
-                    player=record["player"],
-                    puzzle_date=record["puzzle_date"],
-                    sources={record["source"]: record["raw"]},
-                    played_at=record["played_at"],
-                    created_at=now,
-                    updated_at=now,
-                    parsed=record["parsed"],
-                )
-                status = "created"
-            elif record["source"] in current["sources"]:
-                item, status = None, "unchanged"
-            else:
-                sources = {**current["sources"], record["source"]: record["raw"]}
-                upgraded = best_source(sources) != current["best_source"]
-                item = make_result_item(
-                    game=game,
-                    player=record["player"],
-                    puzzle_date=record["puzzle_date"],
-                    sources=sources,
-                    played_at=current.get("played_at") or record["played_at"],
-                    created_at=current.get("created_at", now),
-                    updated_at=now,
-                    parsed=record["parsed"] if upgraded else current.get("parsed"),
-                )
-                status = "upgraded" if upgraded else "unchanged"
-
-            if item is not None:
-                to_write[(game, sk)] = item
-
-            result = item or current
+        result = item or current
+        for (index, record), status in zip(keyed, key_statuses):
             statuses[index] = {
-                "game": game,
+                "game": record["game"],
                 "puzzle": result.get("puzzle"),
                 "puzzle_date": record["puzzle_date"],
                 "player": record["player"],
                 "status": status,
             }
 
-    if to_write:
-        with _TABLE.batch_writer() as batch:
-            for item in to_write.values():
-                batch.put_item(Item=item)
-
     counts = {"created": 0, "upgraded": 0, "unchanged": 0}
     for status in statuses:
         counts[status["status"]] += 1
     return {**counts, "results": statuses}
+
+
+def _put_if_unchanged(item: dict, current: dict | None) -> bool:
+    """Write `item` only if the stored copy is still `current`."""
+    if current is None:
+        condition = Attr("pk").not_exists()
+    elif "revision" in current:
+        condition = Attr("revision").eq(current["revision"])
+    else:
+        condition = Attr("revision").not_exists() & Attr("updated_at").eq(current["updated_at"])
+    try:
+        _TABLE.put_item(Item=item, ConditionExpression=condition)
+    except ClientError as error:
+        if error.response["Error"]["Code"] == "ConditionalCheckFailedException":
+            return False
+        raise
+    return True
+
+
+def _next_revision(current: dict | None) -> int:
+    return int((current or {}).get("revision", 0)) + 1
+
+
+def _revision_condition(item: dict, name: str) -> dict:
+    """A low-level condition that `item` is still at its stored revision."""
+    if "revision" in item:
+        return {
+            "ConditionExpression": f"revision = :{name}",
+            "ExpressionAttributeValues": {f":{name}": item["revision"]},
+        }
+    return {"ConditionExpression": "attribute_not_exists(revision)"}
+
+
+def _get_result(game: str, sk: str) -> dict | None:
+    return _TABLE.get_item(Key={"pk": result_pk(game), "sk": sk}, ConsistentRead=True).get("Item")
 
 
 def _existing_results(game: str, date_from: str, date_to: str) -> list[dict]:
@@ -249,6 +321,7 @@ def _existing_results(game: str, date_from: str, date_to: str) -> list[dict]:
         _TABLE,
         KeyConditionExpression=Key("pk").eq(result_pk(game))
         & Key("sk").between(f"DATE#{date_from}#", f"DATE#{date_to}#~"),
+        ConsistentRead=True,
     )
 
 
@@ -260,7 +333,10 @@ def list_results(
 ) -> list[dict]:
     """Results for one game (or every game), optionally for one player and
     within an inclusive puzzle date range. Either end of the range can be
-    left open. Sorted by game, then date."""
+    left open, and a reversed range matches nothing. Sorted by game, then
+    date."""
+    if date_from and date_to and date_from > date_to:
+        return []
     lower = f"DATE#{date_from}#" if date_from else None
     upper = f"DATE#{date_to}#~" if date_to else None
 
@@ -283,33 +359,88 @@ def list_results(
 def reparse_stale_results(game: str | None = None) -> int:
     """Re-parse every result stored with an older PARSER_VERSION.
 
-    Results whose best source no longer parses keep their old parse, so one
-    bad parser change can't wipe history. Returns how many were rewritten.
+    If the new parse dates the puzzle differently (say, after an epoch fix),
+    the result moves to its new key, merging with anything already there, in
+    one transaction. Results whose best source no longer parses keep their
+    old parse, so one bad parser change can't wipe history, and results that
+    change mid-reparse are left for the next run. Returns how many were
+    rewritten.
     """
     now = iso_now()
-    rewritten = []
+    rewritten = 0
     for item in list_results(game=game):
         if int(item.get("parser_version", 0)) >= PARSER_VERSION:
             continue
         try:
+            sources = item["sources"]
+            best = best_source(sources)
+            parsed = parse(item["game"], best, from_dynamo(sources[best]))
+        except GameParseError:
+            continue
+
+        puzzle_date = parsed["puzzle_date"] or item["puzzle_date"]
+        if puzzle_date == item["puzzle_date"]:
             new_item = make_result_item(
                 game=item["game"],
                 player=item["player"],
-                puzzle_date=item["puzzle_date"],
-                sources=from_dynamo(item["sources"]),
+                puzzle_date=puzzle_date,
+                sources=sources,
                 played_at=item.get("played_at"),
                 created_at=item.get("created_at", now),
                 updated_at=now,
+                parsed=parsed,
+                revision=_next_revision(item),
             )
-        except GameParseError:
-            continue
-        rewritten.append(new_item)
+            rewritten += _put_if_unchanged(new_item, item)
+        else:
+            rewritten += _move_result(item, puzzle_date, parsed, now)
+    return rewritten
 
-    if rewritten:
-        with _TABLE.batch_writer() as batch:
-            for item in rewritten:
-                batch.put_item(Item=item)
-    return len(rewritten)
+
+def _move_result(item: dict, puzzle_date: str, parsed: dict, now: str) -> bool:
+    """Move a result to the key for its corrected puzzle date."""
+    new_sk = result_sk(puzzle_date, item["player"])
+    there = _get_result(item["game"], new_sk)
+    sources = {**(there or {}).get("sources", {}), **item["sources"]}
+    best = best_source(sources)
+    if best != item["best_source"]:
+        parsed = parse(item["game"], best, from_dynamo(sources[best]))
+
+    moved = make_result_item(
+        game=item["game"],
+        player=item["player"],
+        puzzle_date=puzzle_date,
+        sources=sources,
+        played_at=item.get("played_at") or (there or {}).get("played_at"),
+        created_at=min(item.get("created_at", now), (there or {}).get("created_at", now)),
+        updated_at=now,
+        parsed=parsed,
+        revision=_next_revision(there),
+    )
+    # The resource's client takes plain Python values and serializes them.
+    put = {"TableName": _TABLE.name, "Item": moved}
+    if there is None:
+        put |= {"ConditionExpression": "attribute_not_exists(pk)"}
+    else:
+        put |= _revision_condition(there, "there")
+    try:
+        _TABLE.meta.client.transact_write_items(
+            TransactItems=[
+                {"Put": put},
+                {
+                    "Delete": {
+                        "TableName": _TABLE.name,
+                        "Key": {"pk": item["pk"], "sk": item["sk"]},
+                        **_revision_condition(item, "old"),
+                    }
+                },
+            ]
+        )
+    except ClientError as error:
+        if error.response["Error"]["Code"] == "TransactionCanceledException":
+            return False
+        raise
+    return True
 
 
 # --- Players ----------------------------------------------------------------
@@ -344,6 +475,8 @@ def list_players() -> list[dict]:
 
 def put_snapshot(snapshot_date: str, stats: dict, source: str = "nyt") -> dict:
     """Store a lifetime stats block (e.g. NYT's ``player.stats``) as-is."""
+    if not is_iso_date(snapshot_date):
+        raise ValueError("snapshot_date must be a YYYY-MM-DD date")
     item = to_dynamo(
         {
             "pk": snapshot_pk(source),
@@ -389,13 +522,3 @@ def from_dynamo(value):
     if isinstance(value, list):
         return [from_dynamo(v) for v in value]
     return value
-
-
-def _is_date(value) -> bool:
-    if not isinstance(value, str):
-        return False
-    try:
-        date.fromisoformat(value)
-    except ValueError:
-        return False
-    return True

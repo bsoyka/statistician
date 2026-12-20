@@ -104,26 +104,33 @@ class GameParseError(ValueError):
 
 def parse(game: str, source: str, raw) -> dict:
     """Parse one raw result. Raises GameParseError if it can't be parsed."""
-    if game not in GAMES:
+    if not isinstance(game, str) or game not in GAMES:
         raise GameParseError(f"unknown game {game!r}")
-    if source not in GAME_SOURCES[game]:
+    if not isinstance(source, str) or source not in GAME_SOURCES[game]:
         raise GameParseError(
             f"{game} can't be parsed from {source!r} "
             f"(supported: {', '.join(GAME_SOURCES[game])})"
         )
 
-    if source == "nyt_state":
-        if not isinstance(raw, dict):
-            raise GameParseError("nyt_state must be an object")
-        parsed = _parse_nyt_state(game, raw)
-    elif source == "krillion_local":
-        if not isinstance(raw, dict):
-            raise GameParseError("krillion_local must be an object")
-        parsed = _krillion_local(raw)
-    else:
-        if not isinstance(raw, str) or not raw.strip():
-            raise GameParseError(f"{source} must be a non-empty string")
-        parsed = _SHARE_PARSERS[game](raw.strip())
+    try:
+        if source == "nyt_state":
+            if not isinstance(raw, dict):
+                raise GameParseError("nyt_state must be an object")
+            parsed = _parse_nyt_state(game, raw)
+        elif source == "krillion_local":
+            if not isinstance(raw, dict):
+                raise GameParseError("krillion_local must be an object")
+            parsed = _krillion_local(raw)
+        else:
+            if not isinstance(raw, str) or not raw.strip():
+                raise GameParseError(f"{source} must be a non-empty string")
+            parsed = _SHARE_PARSERS[game](raw.strip())
+    except GameParseError:
+        raise
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError) as error:
+        # Malformed payloads (a number where a word belongs, and so on) are
+        # the caller's problem to fix, not a crash.
+        raise GameParseError(f"malformed {source} for {game}: {error}") from error
 
     parsed.setdefault("puzzle_date", date_for_puzzle(game, parsed["puzzle"]))
     parsed.setdefault("played_at", None)
@@ -325,7 +332,8 @@ def _truth_sweeper(text: str) -> dict:
         "Truth Sweeper",
     )
     hearts = m[3].count("❤")
-    solved = "solved" in m[2]
+    status = m[2].strip().lower()
+    solved = re.search(r"\bsolved\b", status) is not None and "unsolved" not in status
     return {
         "puzzle": str(_num(m[1])),
         "solved": solved,
@@ -403,7 +411,7 @@ def _parse_nyt_state(game: str, state: dict) -> dict:
 
     game_data = state.get("game_data")
     print_date = state.get("print_date")
-    if not isinstance(game_data, dict) or not _is_date(print_date):
+    if not isinstance(game_data, dict) or not is_iso_date(print_date):
         raise GameParseError("nyt_state needs game_data and a print_date")
 
     played_at = _from_epoch(state.get("timestamp"))
@@ -545,22 +553,27 @@ def _krillion_local(entry: dict) -> dict:
         prompts=prompts,
         answers=answers,
     )
-    if _is_date(entry.get("date")):
-        parsed["puzzle_date"] = entry["date"]
+    derived = date_for_puzzle("krillion", parsed["puzzle"])
+    if is_iso_date(entry.get("date")) and entry["date"] != derived:
+        parsed["warnings"].append(
+            f"entry date {entry['date']} ignored: puzzle {parsed['puzzle']} is {derived}"
+        )
     return parsed
 
 
 # --- Helpers ----------------------------------------------------------------
 
 
-def _is_date(value) -> bool:
+def is_iso_date(value) -> bool:
+    """True only for YYYY-MM-DD. date.fromisoformat also takes compact and
+    ISO week forms (20261211, 2026-W50-5), which would make different storage
+    keys for the same day."""
     if not isinstance(value, str):
         return False
     try:
-        date.fromisoformat(value)
+        return date.fromisoformat(value).isoformat() == value
     except ValueError:
         return False
-    return True
 
 
 def _from_epoch(value) -> str | None:
